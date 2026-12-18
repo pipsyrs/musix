@@ -35,6 +35,7 @@
                     <span x-show="!$store.player.isSaved(t.id)" class="contents"><x-icon name="heart" size="18" /> {{ __('Save') }}</span>
                     <span x-cloak x-show="$store.player.isSaved(t.id)" class="contents"><x-icon name="heart-fill" size="18" /> {{ __('Saved') }}</span>
                 </button>
+                <button type="button" class="btn btn-ghost h-12" @click="$store.player.openPicker(t)"><x-icon name="playlist-add" size="18" /> {{ __('Add to playlist') }}</button>
                 <button type="button" class="btn btn-ghost h-12" @click="$store.player.playNext(t)"><x-icon name="plus" size="18" /> {{ __('Play next') }}</button>
             </div>
         </div>

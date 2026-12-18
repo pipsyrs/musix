@@ -23,11 +23,14 @@ class GenreShow extends Component
         [$label, $genreId] = config("music.genres.{$this->genre}");
         $label = __($label);
 
+        $tracks = $this->deezer()->chart($this->pageSize(), $genreId);
+
         return $this->page(view('livewire.pages.genre-show', [
             'label' => $label,
-            'tracks' => $this->deezer()->chart($this->pageSize(), $genreId),
+            'spotlight' => $this->spotlight($this->genre, $tracks),
+            'tracks' => $tracks,
             'artists' => $this->deezer()->chartArtists(10, $genreId),
-            'genres' => $this->genres(),
+            'genres' => $this->genresByTaste(),
         ]), __(':genre music', ['genre' => $label]), __('The most popular :genre songs right now, from official releases.', ['genre' => $label]));
     }
 }

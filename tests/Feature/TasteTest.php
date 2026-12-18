@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Livewire\Pages\Library;
 use App\Models\TasteSignal;
 use App\Models\User;
 use App\Music\Data\Artist;
@@ -12,7 +11,6 @@ use App\Music\Taste;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Lottery;
-use Livewire\Livewire;
 use Tests\Support\FakesMusic;
 use Tests\TestCase;
 
@@ -148,20 +146,6 @@ class TasteTest extends TestCase
         $html = substr($html, strpos($html, '<main')); // the sidebar keeps a fixed order
 
         $this->assertLessThan(strpos($html, '/genre/pop'), strpos($html, '/genre/dance'));
-    }
-
-    public function test_reset_forgets_only_your_own_taste(): void
-    {
-        [$me, $you] = User::factory()->count(2)->create();
-        $this->actingAs($you)->getJson('/play/3135556');
-        $this->actingAs($me)->getJson('/play/3135556');
-        app(Recommender::class)->forUser($me);
-
-        Livewire::actingAs($me)->test(Library::class)->call('resetTaste')->assertSet('tasteReset', true);
-
-        $this->assertSame(0, TasteSignal::where('user_id', $me->id)->count());
-        $this->assertGreaterThan(0, TasteSignal::where('user_id', $you->id)->count());
-        $this->assertNull(app(Recommender::class)->forUser($me));
     }
 
     public function test_signals_are_capped_per_type(): void

@@ -14,6 +14,7 @@ trait FakesMusic
             'title' => 'Harder, Better, Faster, Stronger',
             'duration' => 224,
             'explicit_lyrics' => false,
+            'isrc' => 'GBDUW0000059',
             'preview' => 'https://cdnt-preview.dzcdn.net/api/1/1/a/b/c.mp3?hdnea=exp=1',
             'artist' => ['id' => 27, 'name' => 'Daft Punk'],
             'album' => ['id' => 302127, 'title' => 'Discovery', 'cover_medium' => 'https://cdn-images.dzcdn.net/images/cover/x/250x250.jpg', 'cover_xl' => 'https://cdn-images.dzcdn.net/images/cover/x/1000x1000.jpg'],

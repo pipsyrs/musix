@@ -16,10 +16,10 @@ class Home extends Component
         $featured = ($id = config('music.deezer.featured_playlist')) ? $deezer->playlist((string) $id) : null;
         $featuredTracks = array_slice($featured?->tracks ?? [], 0, $this->pageSize());
         $chart = $deezer->chart($this->pageSize());
-        $lead = $featuredTracks ?: $chart;
 
         return $this->page(view('livewire.pages.home', [
-            'hero' => $lead[0] ?? null,
+            // A different popular song on every visit, not always the chart's number one.
+            'spotlight' => $this->spotlight(null, $featuredTracks ?: $chart),
             'featured' => $featured,
             'featuredTracks' => $featuredTracks,
             'chart' => $chart,

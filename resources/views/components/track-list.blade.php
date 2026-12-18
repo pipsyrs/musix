@@ -1,4 +1,4 @@
-@props(['tracks', 'numbered' => true, 'compact' => false])
+@props(['tracks', 'numbered' => true, 'compact' => false, 'removeAction' => null]) {{-- removeAction: Livewire method taking a track id --}}
 @php
     $player = array_map(fn ($t) => $t->toPlayer(), $tracks);
     $listKey = 'tl-'.md5(implode(',', array_column($player, 'id')));
@@ -51,9 +51,18 @@
                         <span x-show="!$store.player.isSaved(@js($key))"><x-icon name="heart" size="18" /></span>
                         <span x-cloak x-show="$store.player.isSaved(@js($key))" class="text-accent"><x-icon name="heart-fill" size="18" /></span>
                     </button>
-                    <button type="button" class="icon-btn hidden sm:inline-grid" @click="$store.player.playNext(tracks[{{ $i }}])" aria-label="{{ __('Play :title next', ['title' => $track->title]) }}">
+                    <button type="button" class="icon-btn" @click="$store.player.openPicker(tracks[{{ $i }}])" aria-label="{{ __('Add :title to a playlist', ['title' => $track->title]) }}" title="{{ __('Add to playlist') }}">
+                        <x-icon name="playlist-add" size="18" />
+                    </button>
+                    <button type="button" class="icon-btn hidden sm:inline-grid" @click="$store.player.playNext(tracks[{{ $i }}])" aria-label="{{ __('Play :title next', ['title' => $track->title]) }}" title="{{ __('Play next') }}">
                         <x-icon name="plus" size="18" />
                     </button>
+                    @if ($removeAction)
+                        <button type="button" class="icon-btn hover:!text-[#f2a38a]" wire:click="{{ $removeAction }}(@js($track->id))" wire:loading.attr="disabled"
+                                aria-label="{{ __('Remove :title from this playlist', ['title' => $track->title]) }}" title="{{ __('Remove from playlist') }}">
+                            <x-icon name="trash" size="18" />
+                        </button>
+                    @endif
                 </div>
             </li>
         @endforeach

@@ -4,29 +4,37 @@ namespace App\Livewire\Pages;
 
 use App\Livewire\Concerns\UsesMusic;
 use App\Models\SavedTrack;
-use App\Music\Taste;
+use App\Models\UserPlaylist;
+use App\Music\PlaylistManager;
 use Livewire\Component;
-use Livewire\WithPagination;
 
+/** The user's collection: favourites and their own playlists. */
 class Library extends Component
 {
-    use UsesMusic, WithPagination;
+    use UsesMusic;
 
-    public bool $tasteReset = false;
+    public string $name = '';
 
-    public function resetTaste(Taste $taste): void
+    public function createPlaylist(PlaylistManager $manager): void
     {
-        $taste->forget(auth()->user());
-        $this->tasteReset = true;
+        $this->name = trim($this->name);
+        $data = $this->validate(['name' => UserPlaylist::rules()['name']]);
+
+        $playlist = $manager->create(auth()->user(), $data['name']);
+        $this->redirect($playlist->url(), navigate: true);
     }
 
     public function render()
     {
-        $saved = auth()->user()->savedTracks()->latest()->paginate(50);
+        $user = auth()->user();
+        $favorites = $user->savedTracks();
 
         return $this->page(view('livewire.pages.library', [
-            'saved' => $saved,
-            'tracks' => $saved->getCollection()->map(fn (SavedTrack $s) => $s->toTrack())->all(),
+            'favoriteCount' => (clone $favorites)->count(),
+            // Random covers from recent favourites, like the playlists (see x-cover-mosaic).
+            'favoriteCovers' => (clone $favorites)->latest()->limit(50)->get()
+                ->map(fn (SavedTrack $s) => $s->toTrack()->artwork)->filter()->unique()->values()->all(),
+            'playlists' => $user->playlists()->withCount('tracks')->latest('updated_at')->get(),
         ]), __('Your library'));
     }
 }

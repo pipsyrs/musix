@@ -9,14 +9,43 @@ Web streaming musik untuk **lagu resmi dari penyanyi aslinya**, dibangun dengan 
 | Cadangan pemutaran | Cuplikan Deezer 30 detik | Gratis |
 | Lirik tersinkron | [LRCLIB](https://lrclib.net) | Gratis, tanpa key |
 
-**Cara kerja pemutaran.** Saat sebuah lagu diputar, server mencari upload resminya di YouTube. Yang diutamakan adalah kanal "Artis - Topic", kanal artis, atau VEVO, dengan durasi yang sama dengan rilisan di Deezer. Hasil pencocokan disimpan di tabel `youtube_matches`, jadi setiap lagu hanya memakai kuota sekali; dicek ulang setelah `YOUTUBE_MATCH_TTL_DAYS`. Kalau tidak ada key, video tidak ditemukan, atau pemilik video melarang embed, yang diputar adalah cuplikan 30 detik.
+**Cara kerja pemutaran.** Saat sebuah lagu diputar, server mencari upload resminya di YouTube. Yang diutamakan adalah kanal "Artis - Topic", kanal artis, atau VEVO, dengan durasi yang sama dengan rilisan di Deezer. Hasil pencocokan disimpan di tabel `youtube_matches`. Kalau tidak ada key, video tidak ditemukan, atau pemilik video melarang embed, yang diputar adalah cuplikan 30 detik.
 
 **Batasan:**
 - Aturan YouTube mewajibkan video terlihat selama diputar. Jendela video kecil di pojok bisa disembunyikan (video tetap tampil di layar "Sedang diputar"), tapi sebaiknya tetap ditampilkan.
-- Kuota gratis YouTube sekitar 100 lagu baru per hari. Lagu yang sudah pernah dicocokkan tidak memakai kuota lagi.
-- Di HP, browser biasanya menjeda video YouTube saat layar terkunci.
+- Kuota gratis YouTube 10.000 unit per hari, dan satu pencarian lagu baru memakai 101 unit (sekitar 99 lagu baru per hari). Agar kuota tidak cepat habis:
+  - Video yang sudah ketemu disimpan lama (`YOUTUBE_MATCH_TTL_DAYS`, default 180 hari). Lagu yang belum ketemu dicek ulang lebih cepat (`YOUTUBE_MISS_TTL_DAYS`, default 7 hari), karena video resmi rilisan baru sering muncul belakangan.
+  - Satu rekaman (kode ISRC yang sama) di versi single, album, dan kompilasi memakai satu hasil pencarian bersama, tanpa kuota tambahan.
+  - Kalau satu-satunya video ditolak embed, lagu dicari ulang setelah `YOUTUBE_MISS_TTL_DAYS`, bukan setelah 180 hari.
+  - Saat kuota habis, pencarian dijeda 1 jam dan lagu baru diputar sebagai cuplikan.
+- **Musik di latar belakang:** musik tetap jalan saat pindah halaman, pindah tab, atau aplikasi lain dibuka. Kalau browser menjeda video saat halaman tersembunyi, player mencoba melanjutkannya, lalu melanjutkan lagi saat halaman dibuka kembali. Kontrol di layar kunci/notifikasi (putar, jeda, maju, mundur, geser) juga didukung. Di iPhone/iPad dan sebagian browser Android, video YouTube tetap bisa dijeda browser saat layar terkunci; tekan putar di layar kunci untuk melanjutkan. Cuplikan Deezer tidak terkena batasan ini.
 
-Mendengarkan tidak perlu login. **Menyimpan lagu ke Koleksi wajib login.**
+Mendengarkan tidak perlu login. **Favorit dan playlist wajib login dengan email terverifikasi.**
+
+## Koleksi, favorit, dan playlist
+
+- **Koleksi** (`/library`) berisi kartu **Favorit** dan semua playlist buatan pengguna, plus formulir membuat playlist baru.
+- **Favorit** (`/library/favorites`): lagu yang diberi ikon hati.
+- **Playlist** (`/library/playlists/{id}`): buat, ganti nama dan deskripsi, hapus lagu, dan hapus playlist. Tambahkan lagu lewat tombol playlist di setiap baris lagu, di halaman lagu, atau di player.
+- Playlist bersifat pribadi. Hak akses diatur `app/Policies/UserPlaylistPolicy.php`; pengguna lain mendapat 404.
+- Tombol **Putar semua** hanya ada di dalam playlist (termasuk album dan playlist Deezer) dan di Favorit.
+- Batas: `PLAYLISTS_MAX_PER_USER` (default 200) dan `PLAYLISTS_MAX_TRACKS` (default 1000 lagu per playlist).
+
+## Profil
+
+Halaman **Profil** (`/profile`, dari menu akun di topbar) menampilkan nama, email, jumlah favorit dan playlist, serta formulir:
+- Ganti nama dan email. Mengganti email butuh kata sandi saat ini, dan email baru harus diverifikasi ulang.
+- Ganti kata sandi (atau buat kata sandi untuk akun Google). Setelah diganti, perangkat lain otomatis dikeluarkan.
+- Percobaan kata sandi dibatasi 6 kali per menit.
+
+## Sampul beranda dan genre
+
+Sampul di Beranda tidak lagi selalu lagu nomor satu tangga lagu. Setiap kali halaman dibuka, satu lagu diundi dari lagu yang **paling sering diputar, dicari, dan dibuka** di situs ini (tabel `track_stats`, semua pengunjung). Lagu yang lebih populer lebih sering terpilih (`app/Music/Trending.php`).
+- Bobot: putar +3, buka halaman lagu +2, jadi hasil teratas pencarian +1. Satu pengunjung hanya dihitung sekali per lagu per aksi setiap 30 menit.
+- Skor menyusut setengahnya setiap `TRENDING_HALF_LIFE_DAYS` (default 7 hari).
+- Untuk pengguna yang login, lagu yang sering mereka putar ikut diundi.
+- Selama datanya belum banyak, lagu tangga lagu ikut diundi supaya sampul tetap berganti.
+- **Halaman genre** memakai undian yang sama, khusus untuk lagu di genre itu. Urutan rak genre: genre favorit pengguna dulu, lalu genre yang paling banyak didengar di situs.
 
 ## Mendapatkan YOUTUBE_API_KEY (gratis)
 
@@ -63,7 +92,7 @@ Cara kerjanya (`app/Music/Taste.php`, `app/Music/Recommender.php`):
 - Setiap aksi menambah skor ke tabel `taste_signals` (per pengguna, per lagu/artis/album/genre): putar lagu +3 lagu, +2 artis, +1 album, +1 genre; simpan lagu +5/+4/+2/+2; cari artis +2; buka halaman artis/album/genre +1. Bobotnya bisa diatur di `config/music.php` (`taste.weights`).
 - Skor menyusut setengahnya setiap `TASTE_HALF_LIFE_DAYS` (default 21 hari), jadi selera terbaru lebih berpengaruh.
 - "Untukmu" berisi lagu terpopuler dari 5 artis favorit (diselang-seling) ditambah tangga lagu genre favorit. "Artis yang mungkin kamu suka" diambil dari artis mirip versi Deezer, tanpa artis yang sudah sering diputar.
-- Data ini hanya untuk pemiliknya, bisa di-reset dari halaman Koleksi, dan ikut terhapus bersama akun. Teks pencarian tidak disimpan, hanya artis yang dicari.
+- Data ini hanya untuk pemiliknya dan ikut terhapus bersama akun. Teks pencarian tidak disimpan, hanya artis yang dicari.
 
 ## Bahasa
 
@@ -89,14 +118,17 @@ Jika di belakang reverse proxy HTTPS, isi `FORCE_HTTPS=true` dan `TRUSTED_PROXIE
 | `DEEZER_FEATURED_PLAYLIST_ID` | `1116188761` | Playlist di beranda (Top Indonesia dari Deezer Charts) |
 | `YOUTUBE_API_KEY` | kosong | Aktifkan pemutaran lagu penuh |
 | `YOUTUBE_REGION` | `ID` | Wilayah pencarian YouTube |
-| `YOUTUBE_MATCH_TTL_DAYS` | `30` | Kapan hasil pencocokan dicek ulang |
+| `YOUTUBE_MATCH_TTL_DAYS` | `180` | Kapan video yang sudah ketemu dicek ulang (hari) |
+| `YOUTUBE_MISS_TTL_DAYS` | `7` | Kapan lagu yang belum ketemu videonya dicari lagi (hari) |
+| `TRENDING_HALF_LIFE_DAYS` | `7` | Kecepatan popularitas lagu menyusut (sampul beranda dan genre) |
+| `PLAYLISTS_MAX_PER_USER` / `PLAYLISTS_MAX_TRACKS` | `200` / `1000` | Batas playlist per akun dan lagu per playlist |
 | `YOUTUBE_MAX_DURATION_DIFF` | `45` | Selisih durasi maksimum (detik) antara video dan rilisan |
 | `MUSIC_PAGE_SIZE` | `30` | Jumlah lagu per daftar |
 | `MUSIC_CACHE_*_TTL` | 900 / 21600 / 600 | Cache katalog (detik) |
 | `MUSIC_HTTP_TIMEOUT` / `MUSIC_HTTP_RETRIES` | `8` / `1` | Timeout dan retry ke Deezer |
 | `LYRICS_ENABLED`, `LRCLIB_URL`, `LYRICS_CACHE_TTL` | | Lirik |
 | `SEARCH_RATE_LIMIT`, `PLAY_RATE_LIMIT`, `LYRICS_RATE_LIMIT`, `LIBRARY_RATE_LIMIT` | 30 / 60 / 30 / 60 | Batas request per menit per user/IP |
-| `LIBRARY_MAX_TRACKS` | `5000` | Batas lagu tersimpan per akun |
+| `LIBRARY_MAX_TRACKS` | `5000` | Batas lagu favorit per akun |
 | `SECURITY_HEADERS`, `FORCE_HTTPS`, `TRUSTED_PROXIES` | | Keamanan dan proxy |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` | kosong | Login dengan Google |
 | `MAIL_*` | `log` | Pengiriman email verifikasi |
@@ -110,8 +142,12 @@ Jika di belakang reverse proxy HTTPS, isi `FORCE_HTTPS=true` dan `TRUSTED_PROXIE
 app/Music/Deezer.php           Katalog resmi (chart, cari, artis, album, playlist)
 app/Music/YouTubeMatcher.php   Pencocokan lagu ke upload resmi YouTube (disimpan di DB)
 app/Music/LyricsService.php    Lirik LRCLIB
+app/Music/Taste.php            Selera per pengguna (rekomendasi)
+app/Music/Trending.php         Popularitas lagu di seluruh situs (sampul beranda/genre)
+app/Music/PlaylistManager.php  Membuat playlist dan mengubah isinya
+app/Policies                   Hak akses playlist
 app/Livewire/Pages|Auth        Halaman (Livewire full-page) dan login/daftar
-app/Http/Controllers           /play, /lyrics, simpan lagu, sitemap, logout
+app/Http/Controllers           /play, /lyrics, favorit, API playlist, sitemap, logout
 app/Http/Middleware            Header keamanan (CSP dengan nonce)
 resources/js/player.js         Player: embed YouTube + cuplikan, antrean, lirik
 docker/                        Dockerfile, Caddyfile, php.ini, entrypoint, healthcheck

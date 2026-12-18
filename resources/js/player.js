@@ -15,6 +15,11 @@ let videos = []; // remaining official videos to try for the current track
 let videoId = null;
 const lyricsCache = new Map();
 
+// Background playback: mobile browsers (or the embed) may pause a video when the page is hidden.
+let userPaused = false; // the listener asked for the pause: never undo it
+let backgroundRetries = 0;
+let resumeOnShow = false;
+
 const readBoot = () => {
     try {
         return JSON.parse(document.getElementById('musix-boot')?.textContent || '{}');
@@ -27,6 +32,18 @@ const getJson = async (url) => {
     const res = await fetch(url, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
     if (!res.ok) throw new Error(String(res.status));
     return res.json();
+};
+const sendJson = async (method, url, body = null) => {
+    const res = await fetch(url, {
+        method,
+        headers: { 'X-CSRF-TOKEN': csrf(), Accept: 'application/json', 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+        credentials: 'same-origin',
+        body: body ? JSON.stringify(body) : null,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 429) throw new Error(t('too_fast'));
+    if (!res.ok) throw new Error(Object.values(data.errors || {})[0]?.[0] || data.message || t('playlist_failed'));
+    return data;
 };
 
 // Translated strings from the server (lang/*/player.php).
@@ -64,6 +81,7 @@ export default () => ({
     lyrics: { id: null, loading: false, synced: null, plain: null },
     toastText: '',
     accent: DEFAULT_ACCENT,
+    picker: { open: false, track: null, loading: false, busy: false, lists: [], name: '', error: '' },
     _toastTimer: null,
 
     init() {
@@ -78,6 +96,9 @@ export default () => ({
         this.bindKeys();
         this.bindMediaSession();
         window.addEventListener('beforeunload', () => this.persist());
+        document.addEventListener('visibilitychange', () => this.onVisibility());
+        // Livewire components send `$this->dispatch('toast', message: ...)`.
+        window.addEventListener('toast', (e) => e.detail?.message && this.toast(e.detail.message));
         window.addEventListener('resize', () => this.syncDock());
         // wire:navigate swaps <html> attributes: re-apply what the player owns.
         document.addEventListener('livewire:navigated', () => this.syncDocument());
@@ -113,6 +134,7 @@ export default () => ({
         const track = this.current;
         if (!track) return;
         const token = ++loadToken;
+        if (autoplay) userPaused = false;
 
         this.stopEngines();
         this.loadedId = null;
@@ -205,8 +227,8 @@ export default () => ({
         const mine = () => this.mode === 'preview';
         audio.addEventListener('timeupdate', () => { if (mine()) this.time = audio.currentTime; });
         audio.addEventListener('durationchange', () => { if (mine() && Number.isFinite(audio.duration)) this.duration = audio.duration; });
-        audio.addEventListener('playing', () => { if (mine()) { this.playing = true; this.loading = false; } });
-        audio.addEventListener('pause', () => { if (mine()) this.playing = false; });
+        audio.addEventListener('playing', () => { if (mine()) { this.playing = true; this.loading = false; this.syncMediaState(); } });
+        audio.addEventListener('pause', () => { if (mine()) { this.playing = false; this.syncMediaState(); } });
         audio.addEventListener('waiting', () => { if (mine()) this.loading = true; });
         audio.addEventListener('ended', () => { if (mine()) this.onEnded(); });
         audio.addEventListener('error', () => { if (mine() && audio.getAttribute('src')) this.onError(); });
@@ -272,30 +294,56 @@ export default () => ({
     onVideoState(state) {
         if (this.mode !== 'video') return;
         if (state === YT_STATE.PLAYING) { this.playing = true; this.loading = false; }
-        else if (state === YT_STATE.PAUSED) this.playing = false;
+        else if (state === YT_STATE.PAUSED) {
+            // Paused while the page is hidden and not by the listener: the browser did it. Resume.
+            if (document.hidden && !userPaused && backgroundRetries < 3) {
+                backgroundRetries++;
+                resumeOnShow = true;
+                setTimeout(() => { try { yt?.playVideo(); } catch { /* gone */ } }, 300);
+                return;
+            }
+            this.playing = false;
+        }
         else if (state === YT_STATE.BUFFERING) this.loading = true;
         else if (state === YT_STATE.ENDED) { this.playing = false; this.onEnded(); }
+        this.syncMediaState();
+    },
+
+    // Back in view after the browser stopped playback in the background: carry on.
+    onVisibility() {
+        if (document.hidden) {
+            backgroundRetries = 0;
+            resumeOnShow = this.playing;
+            return;
+        }
+        const stalled = this.mode === 'video' ? yt?.getPlayerState?.() !== YT_STATE.PLAYING : !!audio?.paused;
+        if (resumeOnShow && !userPaused && stalled && this.current && this.loadedId === this.current.id) this.play();
+        resumeOnShow = false;
     },
 
     startPolling() {
         clearInterval(pollTimer);
+        let ticks = 0;
         pollTimer = setInterval(() => {
             if (this.mode !== 'video' || !yt?.getCurrentTime) return;
             this.time = yt.getCurrentTime() || 0;
             const d = yt.getDuration?.();
             if (d) this.duration = d;
+            if (++ticks % 4 === 0) this.syncMediaPosition();
         }, 250);
     },
 
     // ---------- Transport ----------
     play() {
         if (!this.current) return;
+        userPaused = false;
         if (this.loadedId !== this.current.id) return this.load(true, this.resumeAt || 0);
         if (this.mode === 'video') yt?.playVideo();
         else if (this.mode === 'preview') audio?.play().catch(() => {});
     },
 
     pause() {
+        userPaused = true;
         if (this.mode === 'video') yt?.pauseVideo();
         else if (this.mode === 'preview') audio?.pause();
     },
@@ -365,6 +413,25 @@ export default () => ({
         this.load(true);
     },
 
+    // A whole list: with shuffle on, it starts from a random song (the rest follow at random too).
+    playAll(tracks) {
+        if (!Array.isArray(tracks) || !tracks.length) return;
+        const start = this.shuffle ? Math.floor(Math.random() * Math.min(tracks.length, 300)) : 0;
+        this.playList(tracks, start);
+    },
+
+    // Appends a list after the current queue; starts playing when nothing is loaded.
+    enqueue(tracks) {
+        if (!Array.isArray(tracks) || !tracks.length) return;
+        if (!this.current) return this.playAll(tracks);
+        const room = Math.max(0, 300 - this.queue.length);
+        const added = tracks.slice(0, room);
+        if (!added.length) return this.toast(t('queue_full'));
+        this.queue.push(...added);
+        this.persist();
+        this.toast(t('added_to_queue', { count: added.length }));
+    },
+
     playTrack(track) {
         this.playList([track], 0);
     },
@@ -380,6 +447,28 @@ export default () => ({
         if (i < 0 || i >= this.queue.length) return;
         this.index = i;
         this.load(true);
+    },
+
+    // Stops the music and hides the player until the next song is picked.
+    close() {
+        loadToken++; // drop any source still loading
+        this.stopEngines();
+        this.queue = [];
+        this.index = -1;
+        this.loadedId = null;
+        this.mode = null;
+        this.loading = false;
+        this.time = 0;
+        this.duration = 0;
+        this.resumeAt = 0;
+        this.expanded = false;
+        resumeOnShow = false;
+        this.syncDocument();
+        this.persist();
+        if ('mediaSession' in navigator) {
+            navigator.mediaSession.metadata = null;
+            navigator.mediaSession.playbackState = 'none';
+        }
     },
 
     removeAt(i) {
@@ -423,13 +512,16 @@ export default () => ({
     },
 
     // ---------- Library ----------
+    // Saving needs a verified account: otherwise explain and send the visitor where to fix it.
+    needsAccount(what) {
+        if (this.auth && this.verified) return false;
+        this.toast(t(this.auth ? `verify_to_${what}` : `sign_in_to_${what}`));
+        setTimeout(() => (window.location.href = this.auth ? this.urls.verify : this.urls.login), 900);
+        return true;
+    },
+
     async toggleSave(track) {
-        if (!track) return;
-        if (!this.auth || !this.verified) {
-            this.toast(t(this.auth ? 'verify_to_save' : 'sign_in_to_save'));
-            setTimeout(() => (window.location.href = this.auth ? this.urls.verify : this.urls.login), 900);
-            return;
-        }
+        if (!track || this.needsAccount('save')) return;
         const was = this.saved.has(track.id);
         this.setSaved(track.id, !was); // optimistic
         try {
@@ -454,6 +546,62 @@ export default () => ({
         const next = new Set(this.saved);
         on ? next.add(id) : next.delete(id);
         this.saved = next;
+    },
+
+    // ---------- Playlists ----------
+    async openPicker(track) {
+        if (!track || this.needsAccount('playlist')) return;
+        this.picker = { open: true, track, loading: true, busy: false, lists: [], name: '', error: '' };
+        try {
+            const data = await getJson(`${this.urls.playlists}?track=${encodeURIComponent(track.id)}`);
+            if (this.picker.track?.id === track.id) this.picker.lists = data.playlists || [];
+        } catch {
+            this.picker.error = t('playlist_failed');
+        } finally {
+            this.picker.loading = false;
+        }
+    },
+
+    closePicker() {
+        this.picker.open = false;
+    },
+
+    async togglePlaylist(list) {
+        const track = this.picker.track;
+        if (!track || this.picker.busy) return;
+        this.picker.busy = true;
+        this.picker.error = '';
+        try {
+            const url = `${this.urls.playlists}/${list.id}/tracks/${track.id}`;
+            const data = await sendJson(list.contains ? 'DELETE' : 'POST', url);
+            list.contains = !list.contains;
+            list.count = data.count;
+            this.toast(t(list.contains ? 'added_to_playlist' : 'removed_from_playlist', { name: list.name }));
+            window.dispatchEvent(new CustomEvent('playlists-changed'));
+        } catch (e) {
+            this.picker.error = e.message;
+        } finally {
+            this.picker.busy = false;
+        }
+    },
+
+    async createPlaylist() {
+        const track = this.picker.track;
+        const name = this.picker.name.trim();
+        if (!track || !name || this.picker.busy) return;
+        this.picker.busy = true;
+        this.picker.error = '';
+        try {
+            const data = await sendJson('POST', this.urls.playlists, { name, track: track.id });
+            this.picker.lists = [data.playlist, ...this.picker.lists];
+            this.picker.name = '';
+            this.toast(t('added_to_playlist', { name: data.playlist.name }));
+            window.dispatchEvent(new CustomEvent('playlists-changed'));
+        } catch (e) {
+            this.picker.error = e.message;
+        } finally {
+            this.picker.busy = false;
+        }
     },
 
     // ---------- Lyrics ----------
@@ -604,6 +752,30 @@ export default () => ({
         ms.setActionHandler('pause', () => this.pause());
         ms.setActionHandler('nexttrack', () => this.next());
         ms.setActionHandler('previoustrack', () => this.prev());
+        // Lock-screen and notification controls; not every browser supports every action.
+        const optional = {
+            seekto: (d) => this.seekTo(d.seekTime),
+            seekbackward: (d) => this.seekBy(-(d.seekOffset || 10)),
+            seekforward: (d) => this.seekBy(d.seekOffset || 10),
+            stop: () => this.close(),
+        };
+        for (const [action, handler] of Object.entries(optional)) {
+            try { ms.setActionHandler(action, handler); } catch { /* unsupported */ }
+        }
+    },
+
+    syncMediaState() {
+        if (!('mediaSession' in navigator)) return;
+        navigator.mediaSession.playbackState = this.playing ? 'playing' : 'paused';
+        this.syncMediaPosition();
+    },
+
+    syncMediaPosition() {
+        const ms = navigator.mediaSession;
+        if (!ms?.setPositionState || !(this.duration > 0)) return;
+        try {
+            ms.setPositionState({ duration: this.duration, position: Math.min(this.time, this.duration), playbackRate: 1 });
+        } catch { /* invalid while loading */ }
     },
 
     updateMediaSession(track) {

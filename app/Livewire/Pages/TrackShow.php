@@ -15,7 +15,7 @@ class TrackShow extends Component
     public function mount(string $id): void
     {
         $this->id = $id;
-        $this->track(); // 404 early
+        $this->trend($this->track(), 'click'); // also 404s early
     }
 
     private function track(): Track

@@ -84,12 +84,6 @@ class Taste
             ->sortByDesc('strength')->take($limit)->values();
     }
 
-    public function forget(User $user): void
-    {
-        TasteSignal::where('user_id', $user->id)->delete();
-        Cache::forget(Recommender::cacheKey($user));
-    }
-
     private function trackSignals(User $user, string $action, Track $track): void
     {
         $w = $this->weights($action);
@@ -102,8 +96,7 @@ class Taste
             $this->bump($user, 'album', $track->albumId, $w['album'],
                 $this->albumData($track->albumTitle, $track->artistName, $track->artistId, $track->artworkLarge ?? $track->artwork));
 
-            // The genre lives on the album (cached for hours, so this is usually free).
-            if ($slug = Deezer::genreSlug($this->deezer->album($track->albumId)?->genreId ?? null)) {
+            if ($slug = $this->deezer->genreOf($track)) {
                 $this->bump($user, 'genre', $slug, $w['genre']);
             }
         }

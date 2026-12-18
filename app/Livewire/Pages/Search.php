@@ -31,6 +31,9 @@ class Search extends Component
                     'albums' => $this->deezer()->searchAlbums($query, 10),
                 ];
                 $this->taste()?->search(auth()->user(), $query, $results['artists'], $results['tracks']);
+                if ($top = $results['tracks'][0] ?? null) {
+                    $this->trend($top, 'search'); // the best match is the song people look for
+                }
             }
         }
 

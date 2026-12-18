@@ -312,6 +312,45 @@
     .nav-link:hover { color: var(--color-paper); }
     .nav-link.is-current { color: var(--color-paper); background: var(--color-felt-2); }
     .nav-link.is-current svg { color: var(--accent); }
+
+    .top-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        height: 2.5rem;
+        padding-inline: 0.85rem;
+        border-radius: 999px;
+        color: var(--color-muted);
+        font-weight: 600;
+        transition: color 0.15s, background-color 0.15s;
+    }
+    .top-link:hover { color: var(--color-paper); }
+    .top-link.is-current { color: var(--color-paper); background: var(--color-felt-2); }
+    .top-link.is-current svg { color: var(--accent); }
+
+    /* Drop-down menus in the top bar */
+    .menu-panel {
+        position: absolute;
+        top: calc(100% + 0.5rem);
+        z-index: 40;
+        padding: 0.4rem;
+        border-radius: 0.9rem;
+        background: var(--color-felt-2);
+        box-shadow: 0 1.25rem 2.5rem rgb(0 0 0 / 0.45), 0 0 0 1px var(--color-line);
+    }
+    .menu-item {
+        display: flex;
+        align-items: center;
+        gap: 0.65rem;
+        padding: 0.5rem 0.75rem;
+        border-radius: 0.6rem;
+        color: var(--color-paper);
+        font-size: 0.9375rem;
+        font-weight: 500;
+        text-align: left;
+    }
+    .menu-item:hover, .menu-item:focus-visible { background: var(--color-felt-3); }
+    .menu-item.is-current { color: var(--accent); }
 }
 
 input[type='range'].volume {

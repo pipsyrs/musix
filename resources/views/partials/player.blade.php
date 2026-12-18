@@ -26,7 +26,7 @@
             <div class="h-full bg-accent" :style="`width:${$store.player.progress}%`"></div>
         </div>
 
-        <div class="mx-auto grid h-full max-w-[1600px] grid-cols-[minmax(0,1fr)_auto] items-center gap-4 px-3 sm:px-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_minmax(0,1fr)]">
+        <div class="mx-auto grid h-full max-w-[1600px] grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 px-3 sm:gap-4 sm:px-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_minmax(0,1fr)]">
             <button type="button" class="flex min-w-0 items-center gap-3 text-left" @click="$store.player.expand()" aria-label="{{ __('Open now playing') }}">
                 <div class="vinyl spin w-14 shrink-0" :class="$store.player.playing && 'is-playing'">
                     <div class="vinyl-label"><img :src="$store.player.current?.artwork" alt="" referrerpolicy="no-referrer" x-show="$store.player.current?.artwork"></div>
@@ -63,11 +63,13 @@
                 </div>
             </div>
 
-            <div class="hidden items-center justify-end gap-1 md:flex">
+            <div class="flex items-center justify-end gap-1">
+                <div class="hidden items-center gap-1 md:flex">
                 <button type="button" class="icon-btn" @click="$store.player.toggleSave($store.player.current)" :aria-pressed="$store.player.isSaved($store.player.current?.id).toString()" aria-label="{{ __('Save to library') }}">
                     <span x-show="!$store.player.isSaved($store.player.current?.id)"><x-icon name="heart" /></span>
                     <span x-show="$store.player.isSaved($store.player.current?.id)" class="text-accent"><x-icon name="heart-fill" /></span>
                 </button>
+                <button type="button" class="icon-btn" @click="$store.player.openPicker($store.player.current)" aria-label="{{ __('Add to playlist') }}" title="{{ __('Add to playlist') }}"><x-icon name="playlist-add" /></button>
                 <button type="button" class="icon-btn" x-show="$store.player.mode === 'video'" @click="$store.player.setVideoHidden(!$store.player.videoHidden)"
                         :aria-pressed="(!$store.player.videoHidden).toString()" :aria-label="$store.player.videoHidden ? @js(__('Show video')) : @js(__('Hide video'))" :title="$store.player.videoHidden ? @js(__('Show video')) : @js(__('Hide video'))">
                     <span x-show="$store.player.videoHidden"><x-icon name="video-off" /></span>
@@ -82,6 +84,8 @@
                 <input type="range" min="0" max="1" step="0.01" class="volume hidden w-24 lg:block" aria-label="{{ __('Volume') }}"
                        :value="$store.player.muted ? 0 : $store.player.volume" :style="`--fill:${($store.player.muted ? 0 : $store.player.volume) * 100}%`"
                        @input="$store.player.setVolume($event.target.value)">
+                </div>
+                <button type="button" class="icon-btn" @click="$store.player.close()" aria-label="{{ __('Close player') }}" title="{{ __('Close player') }}"><x-icon name="close" /></button>
             </div>
         </div>
     </section>
@@ -159,6 +163,7 @@
                                 <span x-show="!$store.player.isSaved($store.player.current.id)"><x-icon name="heart" size="22" /></span>
                                 <span x-show="$store.player.isSaved($store.player.current.id)" class="text-accent"><x-icon name="heart-fill" size="22" /></span>
                             </button>
+                            <button type="button" class="icon-btn" @click="$store.player.openPicker($store.player.current)" aria-label="{{ __('Add to playlist') }}" title="{{ __('Add to playlist') }}"><x-icon name="playlist-add" size="22" /></button>
                         </div>
                     </div>
 
@@ -200,5 +205,46 @@
                 </div>
             </div>
         </template>
+    </div>
+
+    {{-- Add to playlist --}}
+    <div x-cloak x-show="$store.player.picker.open" x-transition.opacity.duration.150ms
+         class="fixed inset-0 z-[70] grid place-items-end bg-black/60 p-0 sm:place-items-center sm:p-6"
+         @click.self="$store.player.closePicker()" @keydown.escape.window="$store.player.picker.open && $store.player.closePicker()">
+        <div x-trap.noscroll="$store.player.picker.open" role="dialog" aria-modal="true" aria-labelledby="picker-title"
+             class="flex max-h-[85dvh] w-full flex-col rounded-t-2xl bg-felt-2 p-5 shadow-2xl ring-1 ring-line sm:max-w-md sm:rounded-2xl">
+            <div class="flex items-start justify-between gap-4">
+                <div class="min-w-0">
+                    <h2 id="picker-title" class="font-display text-3xl font-extrabold">{{ __('Add to playlist') }}</h2>
+                    <p class="truncate text-sm text-muted" x-text="$store.player.picker.track ? `${$store.player.picker.track.title} · ${$store.player.picker.track.artist}` : ''"></p>
+                </div>
+                <button type="button" class="icon-btn -mr-2 -mt-1" @click="$store.player.closePicker()" aria-label="{{ __('Close') }}"><x-icon name="close" /></button>
+            </div>
+
+            <form class="mt-5 flex gap-2" @submit.prevent="$store.player.createPlaylist()">
+                <label for="picker-new" class="sr-only">{{ __('New playlist name') }}</label>
+                <input id="picker-new" type="text" maxlength="80" class="field h-11" placeholder="{{ __('New playlist name') }}" x-model="$store.player.picker.name" :disabled="$store.player.picker.busy" autocomplete="off">
+                <button type="submit" class="btn btn-accent h-11 shrink-0" :disabled="$store.player.picker.busy || !$store.player.picker.name.trim()"><x-icon name="plus" size="18" /> {{ __('Create') }}</button>
+            </form>
+            <p x-show="$store.player.picker.error" class="mt-2 text-sm text-[#f2a38a]" x-text="$store.player.picker.error" role="alert"></p>
+
+            <p x-show="$store.player.picker.loading" class="mt-5 text-sm text-muted">{{ __('Loading your playlists…') }}</p>
+            <p x-show="!$store.player.picker.loading && !$store.player.picker.lists.length" class="mt-5 text-sm text-muted">{{ __('No playlists yet. Name one above to make it.') }}</p>
+            <ul x-show="!$store.player.picker.loading && $store.player.picker.lists.length" class="-mx-2 mt-4 overflow-y-auto">
+                <template x-for="list in $store.player.picker.lists" :key="list.id">
+                    <li>
+                        <button type="button" class="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left hover:bg-felt-3 disabled:opacity-60"
+                                @click="$store.player.togglePlaylist(list)" :disabled="$store.player.picker.busy" :aria-pressed="list.contains.toString()">
+                            <span class="grid size-10 shrink-0 place-items-center rounded-md bg-felt-3 text-muted"><x-icon name="playlist" /></span>
+                            <span class="min-w-0 flex-1">
+                                <span class="block truncate font-semibold" x-text="list.name"></span>
+                                <span class="block text-sm text-muted" x-text="@js(__(':count songs')).replace(':count', list.count)"></span>
+                            </span>
+                            <span x-show="list.contains" class="text-accent"><x-icon name="check" /></span>
+                        </button>
+                    </li>
+                </template>
+            </ul>
+        </div>
     </div>
 </div>

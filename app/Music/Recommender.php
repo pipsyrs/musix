@@ -16,7 +16,7 @@ class Recommender
 
     public static function cacheKey(User $user): string
     {
-        return "taste:reco:{$user->id}";
+        return "taste:reco:v2:{$user->id}"; // v2: cached Tracks carry `isrc`
     }
 
     /**

@@ -113,6 +113,12 @@ class Deezer
         return self::validId($id) ? ($this->remember("artist-related:$id:$limit", 'entity', fn () => $this->map($this->get("/artist/$id/related", ['limit' => $limit]), $this->mapArtist(...))) ?? []) : [];
     }
 
+    /** Our genre slug for a track. The genre lives on its album, cached for hours. */
+    public function genreOf(Track $track): ?string
+    {
+        return $track->albumId ? self::genreSlug($this->album($track->albumId)?->genreId) : null;
+    }
+
     /** Our genre slug (config music.genres) for a Deezer genre id. */
     public static function genreSlug(?int $genreId): ?string
     {
@@ -185,7 +191,7 @@ class Deezer
 
     private function remember(string $key, string $ttl, callable $resolve): mixed
     {
-        $key = "deezer:$key";
+        $key = "deezer:v2:$key"; // v2: Track gained `isrc`, older cached objects lack it
 
         if (Cache::has($key)) {
             return Cache::get($key);
@@ -234,6 +240,7 @@ class Deezer
             artworkLarge: $this->url($t['album']['cover_xl'] ?? $t['album']['cover_big'] ?? null),
             duration: (int) ($t['duration'] ?? 0),
             explicit: (bool) ($t['explicit_lyrics'] ?? false),
+            isrc: $this->isrc($t['isrc'] ?? null),
         );
     }
 
@@ -301,6 +308,13 @@ class Deezer
         $value = is_scalar($value) ? (string) $value : '';
 
         return self::validId($value) ? $value : null;
+    }
+
+    private function isrc(mixed $value): ?string
+    {
+        $value = strtoupper($this->str($value) ?? '');
+
+        return preg_match('/^[A-Z]{2}[A-Z0-9]{3}\d{7}$/', $value) ? $value : null;
     }
 
     /** Only https URLs from upstream reach our pages. */

@@ -2,12 +2,15 @@
 
 namespace App\Models;
 
-use App\Music\Data\Track;
+use App\Models\Concerns\StoresTrack;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
+/** A favourite song. */
 class SavedTrack extends Model
 {
+    use StoresTrack;
+
     protected $fillable = ['external_id', 'title', 'artist_name', 'snapshot'];
 
     protected $attributes = ['provider' => 'deezer'];
@@ -20,10 +23,5 @@ class SavedTrack extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
-    }
-
-    public function toTrack(): Track
-    {
-        return Track::fromSnapshot(['id' => $this->external_id] + $this->snapshot);
     }
 }

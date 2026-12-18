@@ -35,7 +35,9 @@ return [
         'api_key' => env('YOUTUBE_API_KEY'),
         'base_url' => rtrim(env('YOUTUBE_API_URL', 'https://www.googleapis.com/youtube/v3'), '/'),
         'region' => env('YOUTUBE_REGION', 'ID'),
-        'match_ttl_days' => (int) env('YOUTUBE_MATCH_TTL_DAYS', 30),
+        // Quota savers: a found video is kept for months, "nothing found" is retried after days.
+        'match_ttl_days' => (int) env('YOUTUBE_MATCH_TTL_DAYS', 180),
+        'miss_ttl_days' => (int) env('YOUTUBE_MISS_TTL_DAYS', 7),
         'max_duration_diff' => (int) env('YOUTUBE_MAX_DURATION_DIFF', 45), // seconds
     ],
 
@@ -63,9 +65,23 @@ return [
         ],
     ],
 
+    // Site-wide popularity (every visitor's plays, searches and song-page opens). It picks the
+    // song in the spotlight on the home and genre pages, and orders the genre shelf.
+    'trending' => [
+        'half_life_days' => (int) env('TRENDING_HALF_LIFE_DAYS', 7),
+        'weights' => ['play' => 3, 'click' => 2, 'search' => 1],
+        'dedupe_minutes' => 30, // one count per visitor, song and action in this window
+        'max_rows' => 5000,
+    ],
+
     'library' => [
         'rate_limit' => (int) env('LIBRARY_RATE_LIMIT', 60),
         'max_tracks' => (int) env('LIBRARY_MAX_TRACKS', 5000),
+    ],
+
+    'playlists' => [
+        'max_per_user' => (int) env('PLAYLISTS_MAX_PER_USER', 200),
+        'max_tracks' => (int) env('PLAYLISTS_MAX_TRACKS', 1000),
     ],
 
     // slug => [label, Deezer genre id]

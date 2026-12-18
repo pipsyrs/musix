@@ -6,22 +6,27 @@ use App\Http\Controllers\LocaleController;
 use App\Http\Controllers\LogoutController;
 use App\Http\Controllers\LyricsController;
 use App\Http\Controllers\PlayController;
+use App\Http\Controllers\PlaylistController;
 use App\Http\Controllers\SitemapController;
 use App\Http\Controllers\VerifyEmailController;
 use App\Livewire\Auth\Login;
 use App\Livewire\Auth\Register;
 use App\Livewire\Auth\VerifyEmail;
 use App\Livewire\Pages\ArtistShow;
+use App\Livewire\Pages\Favorites;
 use App\Livewire\Pages\GenreShow;
 use App\Livewire\Pages\Home;
 use App\Livewire\Pages\Library;
+use App\Livewire\Pages\MyPlaylist;
 use App\Livewire\Pages\PlaylistShow;
+use App\Livewire\Pages\Profile;
 use App\Livewire\Pages\Search;
 use App\Livewire\Pages\TrackShow;
 use Illuminate\Support\Facades\Route;
 
 Route::pattern('id', '[0-9]{1,20}');
 Route::pattern('genre', '[a-z0-9-]{1,40}');
+Route::pattern('playlist', '[0-9]{1,20}');
 
 Route::livewire('/', Home::class)->name('home');
 Route::livewire('/search', Search::class)->name('search');
@@ -53,10 +58,19 @@ Route::middleware('auth')->group(function () {
     Route::get('/email/verify/{id}/{hash}', VerifyEmailController::class)
         ->middleware(['signed', 'throttle:6,1'])->name('verification.verify');
     Route::post('/logout', LogoutController::class)->name('logout');
+    Route::livewire('/profile', Profile::class)->name('profile');
 });
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::livewire('/library', Library::class)->name('library');
-    Route::post('/library/tracks/{id}', [LibraryController::class, 'toggle'])
-        ->middleware('throttle:library')->name('library.toggle');
+    Route::livewire('/library/favorites', Favorites::class)->name('library.favorites');
+    Route::livewire('/library/playlists/{playlist}', MyPlaylist::class)->name('library.playlist');
+
+    Route::middleware('throttle:library')->group(function () {
+        Route::post('/library/tracks/{id}', [LibraryController::class, 'toggle'])->name('library.toggle');
+        Route::get('/library/playlists', [PlaylistController::class, 'index'])->name('playlists.index');
+        Route::post('/library/playlists', [PlaylistController::class, 'store'])->name('playlists.store');
+        Route::post('/library/playlists/{playlist}/tracks/{id}', [PlaylistController::class, 'add'])->name('playlists.add');
+        Route::delete('/library/playlists/{playlist}/tracks/{id}', [PlaylistController::class, 'remove'])->name('playlists.remove');
+    });
 });

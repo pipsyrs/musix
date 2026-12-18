@@ -16,7 +16,6 @@
                     @if ($artist->fans !== null){{ trans_choice(':count fan|:count fans', $artist->fans, ['count' => \Illuminate\Support\Number::format($artist->fans, locale: app()->getLocale())]) }}@endif
                     @if ($artist->albumCount){{ $artist->fans !== null ? ', ' : '' }}{{ trans_choice(':count release|:count releases', $artist->albumCount) }}@endif
                 </p>
-                <x-play-all :tracks="$tracks" :label="__('Play top songs')" class="mt-5" />
             </div>
         </div>
     </section>

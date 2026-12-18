@@ -105,4 +105,49 @@ class YouTubeMatcherTest extends TestCase
         $this->assertSame(['musicVideo1', 'topicAudio1'], $match->videos(), 'rejected video moves to the back');
         $this->assertSame('musicVideo1', $match->video_id);
     }
+
+    public function test_releases_of_the_same_recording_share_one_search(): void
+    {
+        $this->freezeSecond();
+        config(['music.youtube.api_key' => 'test-key']);
+        YoutubeMatch::create(['track_id' => '999001', 'isrc' => 'GBDUW0000059', 'video_id' => 'musicVideo1', 'candidates' => ['musicVideo1'], 'resolved_at' => now()->subDays(3)]);
+        $this->fakeYoutube([]);
+
+        $videos = app(YouTubeMatcher::class)->videosFor(app(Deezer::class)->track('3135556'));
+
+        $this->assertSame(['musicVideo1'], $videos);
+        Http::assertNotSent(fn ($r) => str_contains($r->url(), 'googleapis'));
+        $copy = YoutubeMatch::find('3135556');
+        $this->assertSame('GBDUW0000059', $copy->isrc);
+        $this->assertTrue($copy->resolved_at->equalTo(now()->subDays(3)), 'the copy expires with the original');
+    }
+
+    public function test_found_videos_are_kept_long_and_misses_are_retried_sooner(): void
+    {
+        config(['music.youtube.api_key' => 'test-key', 'music.youtube.match_ttl_days' => 180, 'music.youtube.miss_ttl_days' => 7]);
+        $this->fakeYoutube([$this->youtubeVideo('musicVideo1', 'Daft Punk - Harder, Better, Faster, Stronger (Official Video)', 'Daft Punk', 'PT3M46S')]);
+        $track = app(Deezer::class)->track('3135556');
+
+        YoutubeMatch::create(['track_id' => '3135556', 'video_id' => 'oldVideo123', 'candidates' => ['oldVideo123'], 'resolved_at' => now()->subDays(60)]);
+        $this->assertSame(['oldVideo123'], app(YouTubeMatcher::class)->videosFor($track), '60 days old, still fresh');
+        Http::assertNotSent(fn ($r) => str_contains($r->url(), 'googleapis'));
+        $this->assertSame('GBDUW0000059', YoutubeMatch::find('3135556')->isrc, 'older rows learn their ISRC');
+
+        YoutubeMatch::find('3135556')->update(['video_id' => null, 'candidates' => [], 'resolved_at' => now()->subDays(8)]);
+        $this->assertSame(['musicVideo1'], app(YouTubeMatcher::class)->videosFor($track), 'a miss older than 7 days is searched again');
+    }
+
+    public function test_rejecting_the_only_video_shortens_its_lifetime(): void
+    {
+        config(['music.youtube.match_ttl_days' => 180, 'music.youtube.miss_ttl_days' => 7]);
+        YoutubeMatch::create(['track_id' => '3135556', 'video_id' => 'onlyVideo01', 'candidates' => ['onlyVideo01'], 'resolved_at' => now()]);
+
+        $this->postJson('/play/3135556/rejected', ['video' => 'onlyVideo01'])->assertNoContent();
+
+        $match = YoutubeMatch::find('3135556');
+        $this->assertSame(['onlyVideo01'], $match->videos());
+        $this->assertTrue($match->isFresh());
+        $this->travel(8)->days();
+        $this->assertFalse($match->fresh()->isFresh(), 'searched again after the miss period');
+    }
 }

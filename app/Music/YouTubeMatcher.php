@@ -5,6 +5,7 @@ namespace App\Music;
 use App\Models\YoutubeMatch;
 use App\Music\Data\Track;
 use DateInterval;
+use DateTimeInterface;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -13,9 +14,11 @@ use Throwable;
 
 /**
  * Finds the official YouTube upload of a Deezer track so it can be played in full
- * through the YouTube embed. Results are stored, so each track costs quota once.
+ * through the YouTube embed.
  *
- * Quota: one lookup = search.list (100 units) + videos.list (1 unit).
+ * Quota: one lookup = search.list (100 units) + videos.list (1 unit), out of 10,000 a day.
+ * To make it last: answers are stored (found ones for months, misses for days), and every
+ * release of the same recording (same ISRC) shares one answer.
  */
 class YouTubeMatcher
 {
@@ -45,16 +48,27 @@ class YouTubeMatcher
         }
 
         $match = YoutubeMatch::find($track->id);
-        $fresh = fn (?YoutubeMatch $m) => $m && $m->resolved_at->gt(now()->subDays(config('music.youtube.match_ttl_days', 30)));
+        if ($match?->isFresh()) {
+            if ($match->isrc === null && $track->isrc) {
+                $match->update(['isrc' => $track->isrc]); // older rows: lets other releases share it
+            }
 
-        if ($fresh($match) || Cache::has(self::PAUSE_FLAG)) {
+            return $match->videos();
+        }
+
+        // The same recording under another Deezer id (single, album, compilation) costs no quota.
+        if ($shared = $this->sharedMatch($track)) {
+            return $this->store($track, $shared->videos(), $shared->resolved_at)->videos();
+        }
+
+        if (Cache::has(self::PAUSE_FLAG)) {
             return $match?->videos() ?? [];
         }
 
         // Concurrent plays of the same new track should spend quota only once.
-        return Cache::lock("youtube:match:{$track->id}", 15)->block(12, function () use ($track, $fresh) {
+        return Cache::lock("youtube:match:{$track->id}", 15)->block(12, function () use ($track) {
             $match = YoutubeMatch::find($track->id);
-            if ($fresh($match)) {
+            if ($match?->isFresh()) {
                 return $match->videos();
             }
 
@@ -63,30 +77,59 @@ class YouTubeMatcher
                 return $match?->videos() ?? []; // API failed: keep the old answer, retry later
             }
 
-            YoutubeMatch::updateOrCreate(['track_id' => $track->id], [
-                'video_id' => $videos[0] ?? null,
-                'candidates' => $videos,
-                'resolved_at' => now(),
-            ]);
-
-            return $videos;
+            return $this->store($track, $videos, now())->videos();
         });
     }
 
     /**
      * The player reported that the embed refused this video. Refusals can depend on the viewer,
-     * so the video moves to the back instead of being dropped.
+     * so the video moves to the back instead of being dropped. When it was the only one, the
+     * song is searched again after the short "nothing found" period instead of the long one.
      */
     public function reject(string $trackId, string $videoId): void
     {
         $match = YoutubeMatch::find($trackId);
         $videos = $match?->videos() ?? [];
-        if (count($videos) < 2 || ! in_array($videoId, $videos, true)) {
+        if (! in_array($videoId, $videos, true)) {
+            return;
+        }
+
+        if (count($videos) < 2) {
+            $retryAt = now()->subDays(max(0, YoutubeMatch::ttlDays(true) - YoutubeMatch::ttlDays(false)));
+            if ($match->resolved_at->gt($retryAt)) {
+                $match->update(['resolved_at' => $retryAt]);
+            }
+
             return;
         }
 
         $videos = [...array_values(array_diff($videos, [$videoId])), $videoId];
         $match->update(['video_id' => $videos[0], 'candidates' => $videos]);
+    }
+
+    /** A fresh answer for the same recording, found earlier for another Deezer id. */
+    private function sharedMatch(Track $track): ?YoutubeMatch
+    {
+        if (! $track->isrc) {
+            return null;
+        }
+
+        return YoutubeMatch::where('isrc', $track->isrc)->where('track_id', '!=', $track->id)
+            ->orderByDesc('resolved_at')->limit(5)->get()
+            ->filter(fn (YoutubeMatch $m) => $m->isFresh())
+            ->sortByDesc(fn (YoutubeMatch $m) => $m->videos() !== []) // a found video beats "nothing found"
+            ->first();
+    }
+
+    /** @param list<string> $videos */
+    private function store(Track $track, array $videos, DateTimeInterface $resolvedAt): YoutubeMatch
+    {
+        return YoutubeMatch::updateOrCreate(['track_id' => $track->id], [
+            'isrc' => $track->isrc,
+            'video_id' => $videos[0] ?? null,
+            'candidates' => $videos,
+            'resolved_at' => $resolvedAt,
+        ]);
     }
 
     /** @return list<string>|false ranked video ids, false when the API failed */

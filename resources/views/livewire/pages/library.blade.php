@@ -1,45 +1,39 @@
-<div class="flex flex-col gap-10" x-on:library-changed.window="$wire.$refresh()">
-    <section class="flex flex-wrap items-end justify-between gap-6">
-        <div>
-            <h1 class="display-mega">{{ __('Library') }}</h1>
-            <p class="mt-3 text-muted">
-                @if ($saved->total())
-                    {{ trans_choice(':count saved song, newest first.|:count saved songs, newest first.', $saved->total()) }}
-                @else
-                    {{ __('Songs you save will show up here.') }}
-                @endif
-            </p>
-        </div>
-        <div class="flex items-center gap-3">
-            <x-play-all :tracks="$tracks" wire:key="lib-play-{{ $saved->currentPage() }}-{{ $saved->total() }}" />
-            <form method="POST" action="{{ route('logout') }}" class="lg:hidden">
-                @csrf
-                <button type="submit" class="btn btn-ghost"><x-icon name="logout" size="18" /> {{ __('Sign out') }}</button>
-            </form>
-        </div>
+<div class="flex flex-col gap-10" x-on:library-changed.window="$wire.$refresh()" x-on:playlists-changed.window="$wire.$refresh()">
+    <section>
+        <h1 class="display-mega">{{ __('Library') }}</h1>
+        <p class="mt-3 text-muted">{{ __('Your favorite songs and the playlists you make.') }}</p>
     </section>
 
-    <x-track-list :tracks="$tracks" :numbered="false">
-        <x-slot:empty>
-            <div class="max-w-md rounded-2xl bg-felt-2 p-8">
-                <p class="font-display text-4xl font-extrabold">{{ __('Nothing here yet') }}</p>
-                <p class="mt-2 text-muted">{{ __('Tap the heart on any song to save it here.') }}</p>
-                <a href="{{ route('home') }}" wire:navigate class="btn btn-accent mt-6">{{ __('Explore the charts') }}</a>
-            </div>
-        </x-slot:empty>
-    </x-track-list>
+    <section aria-labelledby="collection-title">
+        <h2 id="collection-title" class="sr-only">{{ __('Your collection') }}</h2>
+        <ul class="grid grid-cols-2 gap-x-5 gap-y-8 sm:grid-cols-3 lg:grid-cols-5 2xl:grid-cols-6">
+            <li>
+                <a href="{{ route('library.favorites') }}" wire:navigate class="group block">
+                    <x-cover-mosaic :covers="$favoriteCovers" icon="heart-fill" :overlay="true" class="!bg-accent" />
+                    <p class="mt-3 truncate font-semibold group-hover:underline">{{ __('Favorites') }}</p>
+                    <p class="text-sm text-muted">{{ trans_choice(':count song|:count songs', $favoriteCount) }}</p>
+                </a>
+            </li>
 
-    @if ($saved->hasPages())
-        <div>{{ $saved->links(data: ['scrollTo' => '#main']) }}</div>
-    @endif
+            @foreach ($playlists as $playlist)
+                <li wire:key="pl-{{ $playlist->id }}">
+                    <a href="{{ $playlist->url() }}" wire:navigate class="group block">
+                        <x-cover-mosaic :covers="$playlist->covers ?? []" />
+                        <p class="mt-3 truncate font-semibold group-hover:underline">{{ $playlist->name }}</p>
+                        <p class="text-sm text-muted">{{ trans_choice(':count song|:count songs', $playlist->tracks_count) }}</p>
+                    </a>
+                </li>
+            @endforeach
 
-    <section aria-labelledby="taste-title" class="max-w-prose border-t border-line pt-8">
-        <h2 id="taste-title" class="font-display text-3xl font-extrabold">{{ __('Your recommendations') }}</h2>
-        <p class="mt-2 text-sm text-muted">{{ __('The home page suggests music from the songs you play and save, the artists you search for, and the albums and genres you open. Only you can see this.') }}</p>
-        @if ($tasteReset)
-            <p class="mt-4 text-sm text-paper" role="status">{{ __('Done. Recommendations start fresh from your next song.') }}</p>
-        @else
-            <button type="button" class="btn btn-ghost mt-4" wire:click="resetTaste" wire:confirm="{{ __('Reset your recommendations? Your saved songs stay.') }}">{{ __('Reset recommendations') }}</button>
-        @endif
+            <li>
+                <form wire:submit="createPlaylist" class="flex aspect-square flex-col justify-end gap-2 rounded-[3px] p-3 ring-1 ring-inset ring-line" novalidate>
+                    <x-icon name="plus" size="32" class="mb-auto text-muted" />
+                    <label for="new-playlist" class="text-sm font-semibold">{{ __('New playlist') }}</label>
+                    <input id="new-playlist" type="text" wire:model="name" maxlength="80" required placeholder="{{ __('Name') }}" class="field h-10 px-3 text-sm" @error('name') aria-invalid="true" aria-describedby="new-playlist-error" @enderror>
+                    <button type="submit" class="btn btn-accent h-9 justify-center text-sm" wire:loading.attr="disabled" wire:target="createPlaylist">{{ __('Create') }}</button>
+                </form>
+                @error('name')<p id="new-playlist-error" class="mt-2 text-sm text-[#f2a38a]">{{ $message }}</p>@enderror
+            </li>
+        </ul>
     </section>
 </div>

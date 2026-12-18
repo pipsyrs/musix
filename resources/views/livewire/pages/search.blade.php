@@ -26,10 +26,7 @@
             <x-artist-row :artists="$results['artists']" :title="__('Artists')" id="artists" />
             @if (count($results['tracks']))
                 <section aria-labelledby="tracks-title">
-                    <div class="mb-4 flex items-end justify-between gap-4">
-                        <h2 id="tracks-title" class="section-title">{{ __('Songs') }}</h2>
-                        <x-play-all :tracks="$results['tracks']" class="hidden sm:inline-flex" />
-                    </div>
+                    <h2 id="tracks-title" class="section-title mb-4">{{ __('Songs') }}</h2>
                     <x-track-list :tracks="$results['tracks']" :numbered="false" />
                 </section>
             @endif

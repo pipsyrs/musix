@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Music\Deezer;
 use App\Music\Taste;
+use App\Music\Trending;
 use App\Music\YouTubeMatcher;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -14,14 +15,19 @@ use function Illuminate\Support\defer; // explicit: Swoole also defines a global
 class PlayController extends Controller
 {
     /** What the player should load: official YouTube videos in order, and Deezer's preview as fallback. */
-    public function show(Request $request, Deezer $deezer, YouTubeMatcher $youtube, Taste $taste, string $id): JsonResponse
+    public function show(Request $request, Deezer $deezer, YouTubeMatcher $youtube, Taste $taste, Trending $trending, string $id): JsonResponse
     {
         $track = $deezer->track($id) ?? abort(404);
 
         // Every play is a click on this song: learn from it after the response is sent.
-        if ($user = $request->user()) {
-            defer(fn () => $taste->play($user, $track));
-        }
+        $user = $request->user();
+        $visitor = Trending::visitor($request);
+        defer(function () use ($user, $track, $taste, $trending, $visitor) {
+            $trending->record($track, 'play', $visitor);
+            if ($user) {
+                $taste->play($user, $track);
+            }
+        });
 
         return response()->json([
             'videos' => $youtube->videosFor($track),

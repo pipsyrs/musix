@@ -15,6 +15,7 @@ final readonly class Track
         public ?string $artworkLarge,
         public int $duration,
         public bool $explicit = false,
+        public ?string $isrc = null, // recording code, shared by every release of the same recording
     ) {}
 
     public function url(): string
@@ -66,6 +67,7 @@ final readonly class Track
             artworkLarge: $s['artworkLarge'] ?? null,
             duration: (int) ($s['duration'] ?? 0),
             explicit: (bool) ($s['explicit'] ?? false),
+            isrc: isset($s['isrc']) && is_string($s['isrc']) ? $s['isrc'] : null,
         );
     }
 }

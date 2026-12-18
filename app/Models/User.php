@@ -68,6 +68,17 @@ class User extends Authenticatable implements MustVerifyEmail
         return $this->hasMany(SavedTrack::class)->where('provider', 'deezer');
     }
 
+    public function playlists(): HasMany
+    {
+        return $this->hasMany(UserPlaylist::class);
+    }
+
+    /** Google-only accounts have no password until they set one. */
+    public function hasPassword(): bool
+    {
+        return filled($this->getAuthPassword());
+    }
+
     /** @return list<string> Deezer track ids, used by the player's save buttons */
     public function savedTrackIds(): array
     {

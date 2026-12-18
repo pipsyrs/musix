@@ -21,6 +21,7 @@ class LibraryTest extends TestCase
     {
         $this->postJson('/library/tracks/3135556')->assertUnauthorized();
         $this->get('/library')->assertRedirect('/login');
+        $this->get('/library/favorites')->assertRedirect('/login');
     }
 
     public function test_user_can_save_and_unsave_a_track(): void
@@ -29,7 +30,8 @@ class LibraryTest extends TestCase
 
         $this->actingAs($user)->postJson('/library/tracks/3135556')->assertOk()->assertJson(['saved' => true]);
         $this->assertDatabaseHas('saved_tracks', ['user_id' => $user->id, 'provider' => 'deezer', 'external_id' => '3135556', 'title' => 'Harder, Better, Faster, Stronger']);
-        $this->actingAs($user)->get('/library')->assertOk()->assertSee('Harder, Better, Faster, Stronger');
+        $this->actingAs($user)->get('/library')->assertOk()->assertSee('Favorites')->assertSee('1 song');
+        $this->actingAs($user)->get('/library/favorites')->assertOk()->assertSee('Harder, Better, Faster, Stronger')->assertSee('Play all')->assertSee('Shuffle')->assertSee('Add all to the queue');
 
         $this->actingAs($user)->postJson('/library/tracks/3135556')->assertOk()->assertJson(['saved' => false]);
         $this->assertDatabaseCount('saved_tracks', 0);
@@ -41,7 +43,7 @@ class LibraryTest extends TestCase
         $other = User::factory()->create();
         $this->actingAs($owner)->postJson('/library/tracks/3135556')->assertOk();
 
-        $this->actingAs($other)->get('/library')->assertOk()->assertDontSee('Harder, Better, Faster, Stronger');
+        $this->actingAs($other)->get('/library/favorites')->assertOk()->assertDontSee('Harder, Better, Faster, Stronger');
         // Toggling as another user only touches their own library.
         $this->actingAs($other)->postJson('/library/tracks/3135556')->assertJson(['saved' => true]);
         $this->assertDatabaseCount('saved_tracks', 2);
