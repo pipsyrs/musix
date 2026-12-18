@@ -1,0 +1,31 @@
+# Production web container only. Every setting, database included, comes from .env:
+# the database runs outside Docker, at DB_HOST/DB_PORT exactly as written there.
+name: ${COMPOSE_PROJECT_NAME:-musix}
+
+services:
+  web:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    image: ${DOCKER_IMAGE:-musix-web:latest}
+    env_file: .env
+    environment:
+      SERVER_NAME: ":${APP_PORT:-8080}"
+    # Host network: 127.0.0.1 in .env reaches the host's database (Linux).
+    network_mode: host
+    volumes:
+      - storage:/app/storage
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /app/bootstrap/cache:uid=82,gid=82
+      - /config:uid=82,gid=82
+      - /data:uid=82,gid=82
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  storage:

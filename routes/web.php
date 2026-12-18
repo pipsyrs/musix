@@ -1,0 +1,62 @@
+<?php
+
+use App\Http\Controllers\GoogleAuthController;
+use App\Http\Controllers\LibraryController;
+use App\Http\Controllers\LocaleController;
+use App\Http\Controllers\LogoutController;
+use App\Http\Controllers\LyricsController;
+use App\Http\Controllers\PlayController;
+use App\Http\Controllers\SitemapController;
+use App\Http\Controllers\VerifyEmailController;
+use App\Livewire\Auth\Login;
+use App\Livewire\Auth\Register;
+use App\Livewire\Auth\VerifyEmail;
+use App\Livewire\Pages\ArtistShow;
+use App\Livewire\Pages\GenreShow;
+use App\Livewire\Pages\Home;
+use App\Livewire\Pages\Library;
+use App\Livewire\Pages\PlaylistShow;
+use App\Livewire\Pages\Search;
+use App\Livewire\Pages\TrackShow;
+use Illuminate\Support\Facades\Route;
+
+Route::pattern('id', '[0-9]{1,20}');
+Route::pattern('genre', '[a-z0-9-]{1,40}');
+
+Route::livewire('/', Home::class)->name('home');
+Route::livewire('/search', Search::class)->name('search');
+Route::livewire('/genre/{genre}', GenreShow::class)->name('genre.show');
+Route::livewire('/track/{id}', TrackShow::class)->name('track.show');
+Route::livewire('/artist/{id}', ArtistShow::class)->name('artist.show');
+Route::livewire('/album/{id}', PlaylistShow::class)->name('album.show');
+Route::livewire('/playlist/{id}', PlaylistShow::class)->name('playlist.show');
+
+Route::middleware('throttle:play')->group(function () {
+    Route::get('/play/{id}', [PlayController::class, 'show'])->name('play');
+    Route::post('/play/{id}/rejected', [PlayController::class, 'reject'])->name('play.reject');
+});
+Route::get('/lyrics/{id}', LyricsController::class)->middleware('throttle:lyrics')->name('lyrics');
+Route::get('/sitemap.xml', SitemapController::class)->name('sitemap');
+Route::post('/locale/{locale}', LocaleController::class)->where('locale', '[a-z]{2}')->name('locale');
+
+Route::middleware('guest')->group(function () {
+    Route::livewire('/login', Login::class)->name('login');
+    Route::livewire('/register', Register::class)->name('register');
+    Route::middleware('throttle:oauth')->group(function () {
+        Route::get('/auth/google/redirect', [GoogleAuthController::class, 'redirect'])->name('google.redirect');
+        Route::get('/auth/google/callback', [GoogleAuthController::class, 'callback'])->name('google.callback');
+    });
+});
+
+Route::middleware('auth')->group(function () {
+    Route::livewire('/email/verify', VerifyEmail::class)->name('verification.notice');
+    Route::get('/email/verify/{id}/{hash}', VerifyEmailController::class)
+        ->middleware(['signed', 'throttle:6,1'])->name('verification.verify');
+    Route::post('/logout', LogoutController::class)->name('logout');
+});
+
+Route::middleware(['auth', 'verified'])->group(function () {
+    Route::livewire('/library', Library::class)->name('library');
+    Route::post('/library/tracks/{id}', [LibraryController::class, 'toggle'])
+        ->middleware('throttle:library')->name('library.toggle');
+});

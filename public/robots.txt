@@ -1,0 +1,8 @@
+User-agent: *
+Disallow: /library
+Disallow: /lyrics/
+Disallow: /login
+Disallow: /register
+Allow: /
+
+# Sitemap: https://your-domain.example/sitemap.xml
