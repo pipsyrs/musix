@@ -8,6 +8,8 @@ services:
       context: .
       dockerfile: docker/Dockerfile
     image: ${DOCKER_IMAGE:-musix-web:latest}
+    # Exact name from .env, without Compose's "-web-1" suffix.
+    container_name: ${COMPOSE_PROJECT_NAME:-musix}
     env_file: .env
     environment:
       SERVER_NAME: ":${APP_PORT:-8080}"
