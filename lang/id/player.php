@@ -19,4 +19,8 @@ return [
     'playlist_failed' => 'Gagal memperbarui playlist. Coba lagi.',
     'added_to_queue' => ':count lagu ditambahkan ke antrean',
     'queue_full' => 'Antrean sudah penuh (300 lagu).',
+    'playing_on' => 'Diputar di :device',
+    'nothing_playing' => 'Putar lagu dulu.',
+    'transfer_failed' => 'Gagal memindahkan musik ke perangkat itu. Coba lagi.',
+    'tap_to_play' => 'Ketuk putar untuk melanjutkan.',
 ];

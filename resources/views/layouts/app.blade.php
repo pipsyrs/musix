@@ -18,6 +18,7 @@
             'playlists' => url('/library/playlists'),
             'lyrics' => url('/lyrics'),
             'play' => url('/play'),
+            'devices' => $user ? url('/devices') : null,
         ],
     ];
     $genres = \App\Livewire\Concerns\UsesMusic::genres();
@@ -129,7 +130,7 @@
         </nav>
     </header>
 
-    <main id="main" class="mx-auto min-w-0 max-w-[1600px] px-4 pb-[calc(var(--player-h)+3rem)] pt-6 sm:px-8 lg:px-12 lg:pt-10">
+    <main id="main" class="mx-auto min-w-0 max-w-[1600px] px-4 pb-[calc(var(--player-h)+var(--remote-h)+3rem)] pt-6 sm:px-8 lg:px-12 lg:pt-10">
         {{ $slot }}
     </main>
 

@@ -1,7 +1,7 @@
 <div x-data class="contents">
     {{-- Toast --}}
     <div x-cloak x-show="$store.player.toastText" x-transition.opacity
-         class="fixed inset-x-0 bottom-[calc(var(--player-h)+1rem)] z-[60] mx-auto w-fit max-w-[90vw] rounded-full bg-paper px-5 py-2.5 text-sm font-semibold text-felt shadow-xl"
+         class="fixed inset-x-0 bottom-[calc(var(--player-h)+var(--remote-h)+1rem)] z-[60] mx-auto w-fit max-w-[90vw] rounded-full bg-paper px-5 py-2.5 text-sm font-semibold text-felt shadow-xl"
          role="status" aria-live="polite" x-text="$store.player.toastText"></div>
 
     {{-- Official video. YouTube requires a visible player (min 200x200): hiding it tucks the
@@ -85,10 +85,35 @@
                        :value="$store.player.muted ? 0 : $store.player.volume" :style="`--fill:${($store.player.muted ? 0 : $store.player.volume) * 100}%`"
                        @input="$store.player.setVolume($event.target.value)">
                 </div>
+                <button type="button" class="icon-btn relative" x-show="$store.player.hasDevices()" @click="$store.player.openDevices()" aria-label="{{ __('Play on') }}" title="{{ __('Play on') }}" aria-haspopup="dialog">
+                    <x-icon name="devices" />
+                    <span x-show="$store.player.devices.length > 1" class="absolute right-1.5 top-1.5 size-2 rounded-full bg-accent" aria-hidden="true"></span>
+                </button>
                 <button type="button" class="icon-btn" @click="$store.player.close()" aria-label="{{ __('Close player') }}" title="{{ __('Close player') }}"><x-icon name="close" /></button>
             </div>
         </div>
     </section>
+
+    {{-- Another device of this account plays the music --}}
+    <div x-cloak x-show="$store.player.remoteDevice()" x-transition.opacity
+         class="fixed inset-x-0 z-40 h-[var(--remote-h)] bg-accent text-on-accent"
+         :class="$store.player.current ? 'bottom-[var(--player-h)]' : 'bottom-0'">
+        <div class="mx-auto flex h-full max-w-[1600px] items-center gap-2 px-3 text-sm sm:px-6">
+            <button type="button" class="flex min-w-0 flex-1 items-center gap-2 text-left" @click="$store.player.openDevices()" aria-haspopup="dialog">
+                <x-icon name="devices" size="18" />
+                <span class="truncate">
+                    <span class="font-semibold">{{ __('Playing on') }} <span x-text="$store.player.remoteDevice()?.name"></span></span><template x-if="$store.player.remoteDevice()?.track"><span class="opacity-80"> · <span x-text="$store.player.remoteDevice().track.title"></span> – <span x-text="$store.player.remoteDevice().track.artist"></span></span></template>
+                </span>
+            </button>
+            <button type="button" class="grid size-8 shrink-0 place-items-center rounded-full hover:bg-black/10" @click="$store.player.remoteControl($store.player.remoteDevice()?.playing ? 'pause' : 'play')"
+                    :aria-label="$store.player.remoteDevice()?.playing ? @js(__('Pause')) : @js(__('Play'))">
+                <span x-show="!$store.player.remoteDevice()?.playing"><x-icon name="play" size="18" /></span>
+                <span x-show="$store.player.remoteDevice()?.playing"><x-icon name="pause" size="18" /></span>
+            </button>
+            <button type="button" class="grid size-8 shrink-0 place-items-center rounded-full hover:bg-black/10" @click="$store.player.remoteControl('next')" aria-label="{{ __('Next song') }}"><x-icon name="next" size="16" /></button>
+            <button type="button" class="shrink-0 rounded-full bg-black/15 px-3 py-1 font-semibold hover:bg-black/25 disabled:opacity-60" :disabled="$store.player.deviceBusy" @click="$store.player.pullFrom($store.player.remoteDevice()?.id, true)">{{ __('Play here') }}</button>
+        </div>
+    </div>
 
     {{-- Now playing --}}
     <div x-cloak x-show="$store.player.expanded" x-trap.noscroll="$store.player.expanded"
@@ -164,7 +189,12 @@
                                 <span x-show="$store.player.isSaved($store.player.current.id)" class="text-accent"><x-icon name="heart-fill" size="22" /></span>
                             </button>
                             <button type="button" class="icon-btn" @click="$store.player.openPicker($store.player.current)" aria-label="{{ __('Add to playlist') }}" title="{{ __('Add to playlist') }}"><x-icon name="playlist-add" size="22" /></button>
+                            <button type="button" class="icon-btn" x-show="$store.player.hasDevices()" @click="$store.player.openDevices()" aria-label="{{ __('Play on') }}" title="{{ __('Play on') }}" aria-haspopup="dialog"><x-icon name="devices" size="22" /></button>
                         </div>
+                        <p x-show="$store.player.remoteDevice()" class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-accent">
+                            <span class="flex items-center gap-2"><x-icon name="devices" size="16" /> {{ __('Playing on') }} <span class="font-semibold" x-text="$store.player.remoteDevice()?.name"></span></span>
+                            <button type="button" class="font-semibold underline underline-offset-2 disabled:opacity-60" :disabled="$store.player.deviceBusy" @click="$store.player.pullFrom($store.player.remoteDevice()?.id, true)">{{ __('Play here') }}</button>
+                        </p>
                     </div>
 
                     <div class="flex gap-2" role="tablist" aria-label="{{ __('Panel') }}">
@@ -172,22 +202,34 @@
                         <button type="button" role="tab" class="btn h-9 px-4 text-sm" :class="$store.player.panel === 'queue' ? 'btn-accent' : 'btn-ghost'" :aria-selected="($store.player.panel === 'queue').toString()" @click="$store.player.openPanel('queue')">{{ __('Queue') }}</button>
                     </div>
 
-                    <div x-show="$store.player.panel === 'lyrics'" role="tabpanel" class="min-h-48 overflow-y-auto pr-2 lg:flex-1"
-                         x-effect="const i = $store.player.activeLine; i >= 0 && $el.querySelector(`[data-line='${i}']`)?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })">
-                        <p x-show="$store.player.lyrics.loading" class="text-muted">{{ __('Looking for lyrics…') }}</p>
-                        <template x-if="!$store.player.lyrics.loading && $store.player.lyrics.synced?.length">
-                            <div class="space-y-3 py-[20%] text-2xl font-semibold leading-snug sm:text-3xl">
-                                <template x-for="(line, i) in $store.player.lyrics.synced" :key="i">
-                                    <p class="lyric-line" :data-line="i" :class="i === $store.player.activeLine && 'is-active'" x-text="line[1] || '♪'"></p>
-                                </template>
-                            </div>
-                        </template>
-                        <template x-if="!$store.player.lyrics.loading && !$store.player.lyrics.synced?.length && $store.player.lyrics.plain">
-                            <p class="whitespace-pre-line text-lg leading-relaxed text-paper/85" x-text="$store.player.lyrics.plain"></p>
-                        </template>
-                        <p x-show="!$store.player.lyrics.loading && !$store.player.lyrics.synced?.length && !$store.player.lyrics.plain" class="max-w-prose text-muted">
-                            {{ __('Lyrics for this song are not available on LRCLIB yet.') }}
-                        </p>
+                    {{-- Lyrics follow the song inside their own box; scrolling them stops that until "Sync lyrics". --}}
+                    <div x-show="$store.player.panel === 'lyrics'" role="tabpanel" class="relative flex min-h-0 flex-col lg:flex-1">
+                        <div x-ref="lyricsBox" tabindex="0" aria-label="{{ __('Lyrics') }}"
+                             class="relative h-[55dvh] min-h-48 overflow-y-auto overscroll-contain pr-2 lg:h-auto lg:min-h-0 lg:flex-1"
+                             x-effect="$store.player.lyricsFollow; $store.player.activeLine; $store.player.expanded; $store.player.panel; $nextTick(() => $store.player.scrollLyrics($el))"
+                             @wheel.passive="$store.player.releaseLyrics()" @touchmove.passive="$store.player.releaseLyrics()"
+                             @pointerdown="$event.target === $el && $store.player.releaseLyrics()"
+                             @keydown="['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes($event.key) && $store.player.releaseLyrics()">
+                            <p x-show="$store.player.lyrics.loading" class="text-muted">{{ __('Looking for lyrics…') }}</p>
+                            <template x-if="!$store.player.lyrics.loading && $store.player.lyrics.synced?.length">
+                                <div class="space-y-3 py-[20%] text-2xl font-semibold leading-snug sm:text-3xl">
+                                    <template x-for="(line, i) in $store.player.lyrics.synced" :key="i">
+                                        <p class="lyric-line" :data-line="i" :class="i === $store.player.activeLine && 'is-active'" x-text="line[1] || '♪'"></p>
+                                    </template>
+                                </div>
+                            </template>
+                            <template x-if="!$store.player.lyrics.loading && !$store.player.lyrics.synced?.length && $store.player.lyrics.plain">
+                                <p class="whitespace-pre-line text-lg leading-relaxed text-paper/85" x-text="$store.player.lyrics.plain"></p>
+                            </template>
+                            <p x-show="!$store.player.lyrics.loading && !$store.player.lyrics.synced?.length && !$store.player.lyrics.plain" class="max-w-prose text-muted">
+                                {{ __('Lyrics for this song are not available on LRCLIB yet.') }}
+                            </p>
+                        </div>
+                        <button type="button" x-cloak x-show="!$store.player.lyricsFollow && $store.player.lyrics.synced?.length" x-transition.opacity
+                                class="btn btn-accent absolute bottom-3 left-1/2 h-10 -translate-x-1/2 px-4 text-sm shadow-xl"
+                                @click="$store.player.syncLyrics($refs.lyricsBox)">
+                            <x-icon name="lyrics" size="18" /> {{ __('Sync lyrics') }}
+                        </button>
                     </div>
 
                     <ol x-show="$store.player.panel === 'queue'" role="tabpanel" class="min-h-48 overflow-y-auto pr-2 lg:flex-1">
@@ -205,6 +247,44 @@
                 </div>
             </div>
         </template>
+    </div>
+
+    {{-- Play on: this account's open devices --}}
+    <div x-cloak x-show="$store.player.devicesOpen" x-transition.opacity.duration.150ms
+         class="fixed inset-0 z-[70] grid place-items-end bg-black/60 p-0 sm:place-items-center sm:p-6"
+         @click.self="$store.player.closeDevices()" @keydown.escape.window="$store.player.devicesOpen && $store.player.closeDevices()">
+        <div x-trap.noscroll="$store.player.devicesOpen" role="dialog" aria-modal="true" aria-labelledby="devices-title" aria-describedby="devices-hint"
+             class="flex max-h-[85dvh] w-full flex-col rounded-t-2xl bg-felt-2 p-5 shadow-2xl ring-1 ring-line sm:max-w-md sm:rounded-2xl">
+            <div class="flex items-start justify-between gap-4">
+                <h2 id="devices-title" class="font-display text-3xl font-extrabold">{{ __('Choose a device') }}</h2>
+                <button type="button" class="icon-btn -mr-2 -mt-1" @click="$store.player.closeDevices()" aria-label="{{ __('Close') }}"><x-icon name="close" /></button>
+            </div>
+            <p id="devices-hint" class="mt-1 text-sm text-muted">{{ __('Choose where the music plays. Every phone, tablet or computer with Musix open on this account shows up here.') }}</p>
+
+            <ul class="-mx-2 mt-4 overflow-y-auto" :aria-busy="$store.player.deviceBusy.toString()">
+                <template x-for="d in $store.player.devices" :key="d.id">
+                    <li>
+                        <button type="button" class="flex w-full items-center gap-3 rounded-lg px-2 py-2.5 text-left hover:bg-felt-3 disabled:opacity-60"
+                                @click="$store.player.playOn(d)" :disabled="$store.player.deviceBusy" :aria-current="d.active ? 'true' : null">
+                            <span class="grid size-10 shrink-0 place-items-center rounded-md" :class="d.active ? 'bg-accent text-on-accent' : 'bg-felt-3 text-muted'">
+                                <span x-show="d.kind === 'phone'"><x-icon name="phone" /></span>
+                                <span x-show="d.kind === 'tablet'"><x-icon name="tablet" /></span>
+                                <span x-show="d.kind === 'computer'"><x-icon name="computer" /></span>
+                            </span>
+                            <span class="min-w-0 flex-1">
+                                <span class="block truncate font-semibold" :class="d.active && 'text-accent'">
+                                    <span x-text="d.name"></span><span x-show="d.self" class="font-normal text-muted"> · {{ __('This device') }}</span>
+                                </span>
+                                <span class="block truncate text-sm text-muted"
+                                      x-text="d.track ? `${d.playing ? @js(__('Playing')) : @js(__('Paused'))}: ${d.track.title} – ${d.track.artist}` : @js(__('Connected'))"></span>
+                            </span>
+                            <span x-show="d.active" class="text-accent"><x-icon name="volume" /></span>
+                        </button>
+                    </li>
+                </template>
+            </ul>
+            <p x-show="$store.player.devices.length < 2" class="mt-4 rounded-lg bg-felt-3 p-3 text-sm text-muted">{{ __('Open Musix with this account on another phone, tablet or computer to see it here.') }}</p>
+        </div>
     </div>
 
     {{-- Add to playlist --}}

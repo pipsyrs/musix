@@ -28,6 +28,7 @@
     --accent-rgb: 217 164 65;
     --on-accent: #13201a;
     --player-h: 5.5rem;
+    --remote-h: 0px; /* "Playing on another device" strip above the player */
     color-scheme: dark;
 }
 
@@ -268,7 +269,7 @@
     .video-dock {
         position: fixed;
         right: 0.75rem;
-        bottom: calc(var(--player-h) + 0.75rem);
+        bottom: calc(var(--player-h) + var(--remote-h) + 0.75rem);
         z-index: 45;
         display: flex;
         flex-direction: column;
@@ -365,7 +366,8 @@ input[type='range'].volume::-moz-range-thumb { width: 12px; height: 12px; border
 [x-cloak] { display: none !important; }
 
 /* Keep page content clear of the docked video. */
-html.has-dock main { padding-bottom: calc(var(--player-h) + 17rem); }
+html.has-dock main { padding-bottom: calc(var(--player-h) + var(--remote-h) + 17rem); }
+html.has-remote { --remote-h: 2.75rem; }
 
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes eq { 0%, 100% { height: 25%; } 50% { height: 100%; } }

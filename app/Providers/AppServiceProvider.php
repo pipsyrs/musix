@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Music\Deezer;
+use App\Music\Devices;
 use App\Music\LyricsService;
 use App\Music\YouTubeMatcher;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -20,6 +21,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(Deezer::class);
         $this->app->singleton(YouTubeMatcher::class);
         $this->app->singleton(LyricsService::class);
+        $this->app->singleton(Devices::class);
     }
 
     public function boot(): void
@@ -45,6 +47,7 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('play', fn (Request $r) => Limit::perMinute(config('music.play.rate_limit', 60))->by($by($r)));
         RateLimiter::for('lyrics', fn (Request $r) => Limit::perMinute(config('music.lyrics.rate_limit', 30))->by($by($r)));
         RateLimiter::for('library', fn (Request $r) => Limit::perMinute(config('music.library.rate_limit', 60))->by($by($r)));
+        RateLimiter::for('devices', fn (Request $r) => Limit::perMinute(config('music.devices.rate_limit', 240))->by($by($r)));
         RateLimiter::for('oauth', fn (Request $r) => Limit::perMinute(20)->by($r->ip()));
     }
 }

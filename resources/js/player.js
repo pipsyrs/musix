@@ -1,5 +1,8 @@
 // Global player state. Lives outside Livewire so playback survives wire:navigate.
 // Two engines: the official YouTube embed (full track) and Deezer's 30 s preview (<audio>).
+import { cleanTrack, csrf, getJson, sendJson, setStrings, t } from './shared';
+import { deviceMethods, deviceState } from './devices';
+
 const STORAGE_KEY = 'musix:player:v2';
 const DEFAULT_ACCENT = [217, 164, 65];
 const YT_STATE = { ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3 };
@@ -19,6 +22,7 @@ const lyricsCache = new Map();
 let userPaused = false; // the listener asked for the pause: never undo it
 let backgroundRetries = 0;
 let resumeOnShow = false;
+let kickTimer = null;
 
 const readBoot = () => {
     try {
@@ -27,30 +31,6 @@ const readBoot = () => {
         return {};
     }
 };
-const csrf = () => document.querySelector('meta[name="csrf-token"]')?.content || '';
-const getJson = async (url) => {
-    const res = await fetch(url, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
-    if (!res.ok) throw new Error(String(res.status));
-    return res.json();
-};
-const sendJson = async (method, url, body = null) => {
-    const res = await fetch(url, {
-        method,
-        headers: { 'X-CSRF-TOKEN': csrf(), Accept: 'application/json', 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-        credentials: 'same-origin',
-        body: body ? JSON.stringify(body) : null,
-    });
-    const data = await res.json().catch(() => ({}));
-    if (res.status === 429) throw new Error(t('too_fast'));
-    if (!res.ok) throw new Error(Object.values(data.errors || {})[0]?.[0] || data.message || t('playlist_failed'));
-    return data;
-};
-
-// Translated strings from the server (lang/*/player.php).
-let strings = {};
-const t = (key, params = {}) => Object.entries(params)
-    .reduce((text, [k, v]) => text.replaceAll(`:${k}`, v), strings[key] ?? key);
-
 export function formatTime(sec) {
     if (!Number.isFinite(sec) || sec < 0) sec = 0;
     return `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
@@ -82,14 +62,17 @@ export default () => ({
     toastText: '',
     accent: DEFAULT_ACCENT,
     picker: { open: false, track: null, loading: false, busy: false, lists: [], name: '', error: '' },
+    lyricsFollow: true, // lyrics scroll with the song until the listener scrolls them
     _toastTimer: null,
+    ...deviceState(),
+    ...deviceMethods,
 
     init() {
         const boot = readBoot();
         this.auth = !!boot.auth;
         this.verified = !!boot.verified;
         this.youtube = !!boot.youtube;
-        strings = boot.strings || {};
+        setStrings(boot.strings);
         this.urls = boot.urls || {};
         this.saved = new Set(boot.saved || []);
         this.restore();
@@ -103,6 +86,7 @@ export default () => ({
         // wire:navigate swaps <html> attributes: re-apply what the player owns.
         document.addEventListener('livewire:navigated', () => this.syncDocument());
         if (boot.flash) setTimeout(() => this.toast(boot.flash), 300);
+        this.initDevices();
     },
 
     // ---------- Getters ----------
@@ -186,6 +170,7 @@ export default () => ({
             player.setVolume(this.muted ? 0 : Math.round(this.volume * 100));
             player.loadVideoById({ videoId: id, startSeconds: startAt || 0 });
             this.startPolling();
+            this.watchVideoStart(token);
         } catch {
             this.fallbackToPreview();
         }
@@ -199,7 +184,8 @@ export default () => ({
         a.volume = this.muted ? 0 : this.volume;
         a.play().catch((e) => {
             this.loading = false;
-            if (e?.name !== 'AbortError' && e?.name !== 'NotAllowedError') this.onError();
+            if (e?.name === 'NotAllowedError') this.toast(t('tap_to_play'));
+            else if (e?.name !== 'AbortError') this.onError();
         });
     },
 
@@ -214,6 +200,7 @@ export default () => ({
 
     stopEngines() {
         clearInterval(pollTimer);
+        clearTimeout(kickTimer);
         if (audio) { audio.pause(); audio.removeAttribute('src'); audio.load(); }
         try { yt?.stopVideo?.(); } catch { /* not ready */ }
         this.playing = false;
@@ -227,7 +214,7 @@ export default () => ({
         const mine = () => this.mode === 'preview';
         audio.addEventListener('timeupdate', () => { if (mine()) this.time = audio.currentTime; });
         audio.addEventListener('durationchange', () => { if (mine() && Number.isFinite(audio.duration)) this.duration = audio.duration; });
-        audio.addEventListener('playing', () => { if (mine()) { this.playing = true; this.loading = false; this.syncMediaState(); } });
+        audio.addEventListener('playing', () => { if (mine()) this.markPlaying(); });
         audio.addEventListener('pause', () => { if (mine()) { this.playing = false; this.syncMediaState(); } });
         audio.addEventListener('waiting', () => { if (mine()) this.loading = true; });
         audio.addEventListener('ended', () => { if (mine()) this.onEnded(); });
@@ -293,8 +280,8 @@ export default () => ({
 
     onVideoState(state) {
         if (this.mode !== 'video') return;
-        if (state === YT_STATE.PLAYING) { this.playing = true; this.loading = false; }
-        else if (state === YT_STATE.PAUSED) {
+        if (state === YT_STATE.PLAYING) return this.markPlaying();
+        if (state === YT_STATE.PAUSED) {
             // Paused while the page is hidden and not by the listener: the browser did it. Resume.
             if (document.hidden && !userPaused && backgroundRetries < 3) {
                 backgroundRetries++;
@@ -303,8 +290,7 @@ export default () => ({
                 return;
             }
             this.playing = false;
-        }
-        else if (state === YT_STATE.BUFFERING) this.loading = true;
+        } else if (state === YT_STATE.BUFFERING) this.loading = true;
         else if (state === YT_STATE.ENDED) { this.playing = false; this.onEnded(); }
         this.syncMediaState();
     },
@@ -329,8 +315,51 @@ export default () => ({
             this.time = yt.getCurrentTime() || 0;
             const d = yt.getDuration?.();
             if (d) this.duration = d;
+            // The embed does not always report a pause it did not cause (Safari minimised,
+            // screen locked): follow its real state so the play button keeps working.
+            const st = yt.getPlayerState?.();
+            if (st === YT_STATE.PLAYING && !this.playing) this.markPlaying();
+            else if (st === YT_STATE.PAUSED && this.playing && !(document.hidden && resumeOnShow)) { this.playing = false; this.syncMediaState(); }
             if (++ticks % 4 === 0) this.syncMediaPosition();
         }, 250);
+    },
+
+    markPlaying() {
+        const started = !this.playing;
+        this.playing = true;
+        this.loading = false;
+        clearTimeout(kickTimer);
+        this.syncMediaState();
+        if (started) this.claimPlayback();
+    },
+
+    // Is the engine really playing? `playing` can lag behind when the browser paused it.
+    enginePlaying() {
+        if (this.loadedId !== this.current?.id) return false;
+        if (this.mode === 'video') return [YT_STATE.PLAYING, YT_STATE.BUFFERING].includes(yt?.getPlayerState?.());
+        if (this.mode === 'preview') return !!audio && !audio.paused;
+        return false;
+    },
+
+    // Safari may ignore play on an embed it suspended (window minimised, screen locked):
+    // reload the video where it was, and if that fails too, show it as paused so a tap restarts it.
+    watchVideoStart(token, reloaded = false, waited = 0) {
+        clearTimeout(kickTimer);
+        kickTimer = setTimeout(() => {
+            if (token !== loadToken || userPaused || this.mode !== 'video' || !yt?.getPlayerState) return;
+            const st = yt.getPlayerState();
+            if (st === YT_STATE.PLAYING || st === YT_STATE.ENDED) return;
+            // Still loading (-1 = not started yet, e.g. on a slow network): give it time.
+            if ((st === YT_STATE.BUFFERING && waited < 20000) || (st === -1 && waited < 5000)) return this.watchVideoStart(token, reloaded, waited + 2500);
+            if (!reloaded && videoId) {
+                try { yt.loadVideoById({ videoId, startSeconds: Math.floor(this.time) || 0 }); } catch { /* gone */ }
+                return this.watchVideoStart(token, true, waited + 2500);
+            }
+            this.loading = false;
+            this.playing = false;
+            this.syncMediaState();
+            if (!document.hidden) this.toast(t('tap_to_play'));
+        }, 2500);
     },
 
     // ---------- Transport ----------
@@ -338,19 +367,40 @@ export default () => ({
         if (!this.current) return;
         userPaused = false;
         if (this.loadedId !== this.current.id) return this.load(true, this.resumeAt || 0);
-        if (this.mode === 'video') yt?.playVideo();
-        else if (this.mode === 'preview') audio?.play().catch(() => {});
+        if (this.mode === 'video') {
+            try { yt?.playVideo(); } catch { /* not ready */ }
+            this.watchVideoStart(loadToken);
+        } else if (this.mode === 'preview') {
+            audio?.play().catch((e) => { if (e?.name === 'NotAllowedError') this.toast(t('tap_to_play')); });
+        }
     },
 
     pause() {
         userPaused = true;
-        if (this.mode === 'video') yt?.pauseVideo();
+        clearTimeout(kickTimer);
+        if (this.mode === 'video') { try { yt?.pauseVideo(); } catch { /* not ready */ } }
         else if (this.mode === 'preview') audio?.pause();
+        this.playing = false;
+        this.syncMediaState();
     },
 
     toggle() {
         if (!this.current) return;
-        this.playing ? this.pause() : this.play();
+        this.enginePlaying() ? this.pause() : this.play();
+    },
+
+    // Another device of this account took over: stop here, keep the place in the song.
+    yieldPlayback() {
+        resumeOnShow = false;
+        if (this.playing) return this.pause();
+        userPaused = true;
+        loadToken++; // drop a source still loading
+        this.stopEngines();
+        this.loadedId = null;
+        this.mode = null;
+        this.loading = false;
+        this.resumeAt = this.time;
+        this.syncDocument();
     },
 
     seekTo(sec) {
@@ -618,6 +668,7 @@ export default () => ({
     async loadLyrics() {
         const id = this.current?.id;
         if (!id || this.lyrics.id === id) return;
+        this.lyricsFollow = true;
         this.lyrics = { id, loading: true, synced: null, plain: null };
         const data = await this.fetchLyrics(id);
         if (this.current?.id === id) this.lyrics = { id, loading: false, ...data };
@@ -630,12 +681,35 @@ export default () => ({
 
     expand(panel = null) {
         this.expanded = true;
+        this.lyricsFollow = true;
         if (panel) this.panel = panel;
         this.loadLyrics();
         this.syncDocument();
         // Wait for the overlay to lay out before moving the video into its slot.
         requestAnimationFrame(() => this.syncDock());
         setTimeout(() => this.syncDock(), 320);
+    },
+
+    // Keeps the active lyric line in the middle of its box. Only the box scrolls, never the page.
+    scrollLyrics(box, force = false) {
+        if (!box || !this.lyricsFollow || !box.clientHeight) return;
+        const i = String(this.activeLine);
+        if (!force && box.dataset.line === i) return; // `time` ticks 4x a second: move only on a new line
+        const line = box.querySelector(`[data-line='${i}']`);
+        if (!line) return;
+        box.dataset.line = i;
+        const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+        box.scrollTo({ top: line.offsetTop - box.clientHeight / 2 + line.offsetHeight / 2, behavior: reduce ? 'auto' : 'smooth' });
+    },
+
+    // The listener scrolled the lyrics: stop following until they press "Sync lyrics".
+    releaseLyrics() {
+        if (this.lyrics.synced?.length) this.lyricsFollow = false;
+    },
+
+    syncLyrics(box) {
+        this.lyricsFollow = true;
+        this.scrollLyrics(box, true);
     },
 
     collapse() {
@@ -666,6 +740,7 @@ export default () => ({
         const html = document.documentElement;
         html.classList.toggle('overflow-hidden', this.expanded);
         html.classList.toggle('has-dock', this.mode === 'video' && !this.videoHidden);
+        html.classList.toggle('has-remote', !!this.remoteDevice());
         this.applyAccent(this.accent);
         this.syncDock();
     },
@@ -723,7 +798,7 @@ export default () => ({
             this.shuffle = !!s.shuffle;
             this.repeat = ['off', 'all', 'one'].includes(s.repeat) ? s.repeat : 'off';
             this.videoHidden = !!s.videoHidden;
-            this.queue = Array.isArray(s.queue) ? s.queue.filter((t) => t && /^\d{1,20}$/.test(t.id) && typeof t.title === 'string') : [];
+            this.queue = Array.isArray(s.queue) ? s.queue.slice(0, 300).map(cleanTrack).filter(Boolean) : [];
             if (this.queue.length) {
                 this.index = Math.min(Math.max(Number(s.index) || 0, 0), this.queue.length - 1);
                 this.load(false, Number(s.time) || 0);

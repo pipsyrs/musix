@@ -1,5 +1,7 @@
 # Production web container only. Every setting, database included, comes from .env:
 # the database runs outside Docker, at DB_HOST/DB_PORT exactly as written there.
+# No volumes: all data (users, sessions, cache, queue) lives in that database. storage/ only
+# holds compiled views here, in memory, rebuilt on start. Logs go to `docker compose logs`.
 name: ${COMPOSE_PROJECT_NAME:-musix}
 
 services:
@@ -13,21 +15,18 @@ services:
     env_file: .env
     environment:
       SERVER_NAME: ":${APP_PORT:-8080}"
+      LOG_CHANNEL: ${DOCKER_LOG_CHANNEL:-stderr}
     # Host network: 127.0.0.1 in .env reaches the host's database (Linux).
     network_mode: host
-    volumes:
-      - storage:/app/storage
     restart: unless-stopped
     read_only: true
     tmpfs:
       - /tmp
       - /app/bootstrap/cache:uid=82,gid=82
+      - /app/storage:uid=82,gid=82,size=64m
       - /config:uid=82,gid=82
       - /data:uid=82,gid=82
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
-
-volumes:
-  storage:

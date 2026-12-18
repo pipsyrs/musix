@@ -20,4 +20,8 @@ return [
     'playlist_failed' => 'Could not update the playlist. Try again.',
     'added_to_queue' => ':count songs added to the queue',
     'queue_full' => 'The queue is full (300 songs).',
+    'playing_on' => 'Playing on :device',
+    'nothing_playing' => 'Play a song first.',
+    'transfer_failed' => 'Could not move the music to that device. Try again.',
+    'tap_to_play' => 'Tap play to carry on.',
 ];

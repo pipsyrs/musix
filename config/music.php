@@ -79,6 +79,14 @@ return [
         'max_tracks' => (int) env('LIBRARY_MAX_TRACKS', 5000),
     ],
 
+    // Devices of one account that have Musix open: pick where the music plays (polling, no websocket).
+    'devices' => [
+        'rate_limit' => (int) env('DEVICES_RATE_LIMIT', 240), // per minute per user, all devices together
+        'online_seconds' => 30, // a device that has not checked in for this long is offline
+        'keep_hours' => 24, // offline devices are forgotten after this
+        'max_per_user' => 20,
+    ],
+
     'playlists' => [
         'max_per_user' => (int) env('PLAYLISTS_MAX_PER_USER', 200),
         'max_tracks' => (int) env('PLAYLISTS_MAX_TRACKS', 1000),

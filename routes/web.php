@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\DeviceController;
 use App\Http\Controllers\GoogleAuthController;
 use App\Http\Controllers\LibraryController;
 use App\Http\Controllers\LocaleController;
@@ -59,6 +60,14 @@ Route::middleware('auth')->group(function () {
         ->middleware(['signed', 'throttle:6,1'])->name('verification.verify');
     Route::post('/logout', LogoutController::class)->name('logout');
     Route::livewire('/profile', Profile::class)->name('profile');
+
+    // "Play on": move playback between this account's open devices.
+    Route::middleware('throttle:devices')->prefix('devices')->name('devices.')->group(function () {
+        Route::post('/heartbeat', [DeviceController::class, 'heartbeat'])->name('heartbeat');
+        Route::post('/command', [DeviceController::class, 'command'])->name('command');
+        Route::post('/leave', [DeviceController::class, 'leave'])->name('leave');
+        Route::get('/{device}/session', [DeviceController::class, 'session'])->where('device', '[A-Za-z0-9-]{8,64}')->name('session');
+    });
 });
 
 Route::middleware(['auth', 'verified'])->group(function () {

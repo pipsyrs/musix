@@ -18,7 +18,8 @@ Web streaming musik untuk **lagu resmi dari penyanyi aslinya**, dibangun dengan 
   - Satu rekaman (kode ISRC yang sama) di versi single, album, dan kompilasi memakai satu hasil pencarian bersama, tanpa kuota tambahan.
   - Kalau satu-satunya video ditolak embed, lagu dicari ulang setelah `YOUTUBE_MISS_TTL_DAYS`, bukan setelah 180 hari.
   - Saat kuota habis, pencarian dijeda 1 jam dan lagu baru diputar sebagai cuplikan.
-- **Musik di latar belakang:** musik tetap jalan saat pindah halaman, pindah tab, atau aplikasi lain dibuka. Kalau browser menjeda video saat halaman tersembunyi, player mencoba melanjutkannya, lalu melanjutkan lagi saat halaman dibuka kembali. Kontrol di layar kunci/notifikasi (putar, jeda, maju, mundur, geser) juga didukung. Di iPhone/iPad dan sebagian browser Android, video YouTube tetap bisa dijeda browser saat layar terkunci; tekan putar di layar kunci untuk melanjutkan. Cuplikan Deezer tidak terkena batasan ini.
+- **Musik di latar belakang:** musik tetap jalan saat pindah halaman, pindah tab, atau aplikasi lain dibuka. Kalau browser menjeda video saat halaman tersembunyi, player mencoba melanjutkannya, lalu melanjutkan lagi saat halaman dibuka kembali. Kontrol di layar kunci/notifikasi (putar, jeda, maju, mundur, geser) juga didukung. Di iPhone/iPad dan sebagian browser Android, video YouTube tetap bisa dijeda browser saat layar terkunci; tekan putar di layar kunci untuk melanjutkan. Kalau Safari menjeda video saat jendela di-minimize, tombol putar tetap mengikuti status video yang sebenarnya; kalau video macet, player memuat ulang video di detik yang sama.
+- **Lirik** di layar "Sedang diputar" mengikuti lagu di kotaknya sendiri, jadi halaman tetap bisa di-scroll. Begitu lirik di-scroll manual, lirik berhenti mengikuti lagu; tekan **Sinkronkan lirik** untuk kembali. Cuplikan Deezer tidak terkena batasan ini.
 
 Mendengarkan tidak perlu login. **Favorit dan playlist wajib login dengan email terverifikasi.**
 
@@ -30,6 +31,15 @@ Mendengarkan tidak perlu login. **Favorit dan playlist wajib login dengan email 
 - Playlist bersifat pribadi. Hak akses diatur `app/Policies/UserPlaylistPolicy.php`; pengguna lain mendapat 404.
 - Tombol **Putar semua** hanya ada di dalam playlist (termasuk album dan playlist Deezer) dan di Favorit.
 - Batas: `PLAYLISTS_MAX_PER_USER` (default 200) dan `PLAYLISTS_MAX_TRACKS` (default 1000 lagu per playlist).
+
+## Putar di perangkat lain
+
+Kalau satu akun membuka Musix di beberapa perangkat sekaligus (mis. HP dan laptop), tombol **perangkat** di player membuka daftar **Pilih perangkat** berisi nama setiap perangkat yang terhubung (mis. "Safari · iPhone", "Chrome · Windows").
+- Pilih perangkat lain untuk memindahkan musik ke sana: antrean, lagu, dan posisi detiknya ikut pindah, dan perangkat ini dijeda.
+- Hanya satu perangkat yang memutar. Perangkat yang terakhir mulai memutar menjadi perangkat aktif; perangkat lain otomatis dijeda.
+- Di perangkat lain muncul strip **Diputar di …** dengan tombol putar/jeda, lagu berikutnya, dan **Putar di sini**.
+- Cara kerjanya: setiap tab mengirim status kecil ke `/devices/heartbeat` tiap 3–15 detik (tanpa websocket, tanpa dependency baru). Antrean lengkap hanya dikirim saat berubah. Data ada di tabel `user_devices`; perangkat yang 30 detik tidak mengirim status dianggap offline, dan dihapus setelah 24 jam.
+- Browser kadang menolak memutar suara tanpa sentuhan (terutama Safari). Kalau musik yang dipindah tidak langsung jalan, ketuk tombol putar di perangkat tujuan.
 
 ## Profil
 
@@ -107,7 +117,9 @@ Tersedia English (default) dan Indonesia. Pengguna mengganti bahasa lewat tombol
 docker compose up -d --build
 ```
 
-Web listen di port `APP_PORT` (default 8080). Setiap kali container start, migrasi dan cache config/route/view dijalankan otomatis. Folder `storage` (log, session file, cache view) tersimpan di volume `storage`.
+Web listen di port `APP_PORT` (default 8080). Setiap kali container start, migrasi dan cache config/route/view dijalankan otomatis.
+
+**Tanpa volume Docker.** Semua data (akun, session, cache, antrean, perangkat) disimpan di database di luar Docker, jadi tidak hilang saat container dihapus atau di-build ulang. Pastikan `SESSION_DRIVER`, `CACHE_STORE`, dan `QUEUE_CONNECTION` tetap `database`. Folder `storage` di dalam container hanya berisi cache view (di memori, dibuat ulang saat start). Log dikirim ke `stderr` (`DOCKER_LOG_CHANNEL`), lihat dengan `docker compose logs -f web`.
 
 Jika di belakang reverse proxy HTTPS, isi `FORCE_HTTPS=true` dan `TRUSTED_PROXIES=127.0.0.1` (atau IP proxy).
 
@@ -134,7 +146,8 @@ Jika di belakang reverse proxy HTTPS, isi `FORCE_HTTPS=true` dan `TRUSTED_PROXIE
 | `MAIL_*` | `log` | Pengiriman email verifikasi |
 | `APP_LOCALE` | `en` | Bahasa default (`en`/`id`) |
 | `SERVER_HOST`, `SERVER_PORT`, `VITE_DEV_HOST`, `VITE_DEV_PORT` | | Server development |
-| `APP_PORT`, `COMPOSE_PROJECT_NAME`, `DOCKER_IMAGE` | | Docker |
+| `DEVICES_RATE_LIMIT` | `240` | Batas request sinkronisasi perangkat per menit per akun |
+| `APP_PORT`, `COMPOSE_PROJECT_NAME`, `DOCKER_IMAGE`, `DOCKER_LOG_CHANNEL` | | Docker (`DOCKER_LOG_CHANNEL` default `stderr`) |
 
 ## Struktur
 
@@ -145,11 +158,13 @@ app/Music/LyricsService.php    Lirik LRCLIB
 app/Music/Taste.php            Selera per pengguna (rekomendasi)
 app/Music/Trending.php         Popularitas lagu di seluruh situs (sampul beranda/genre)
 app/Music/PlaylistManager.php  Membuat playlist dan mengubah isinya
+app/Music/Devices.php          Perangkat yang terhubung per akun ("Putar di")
 app/Policies                   Hak akses playlist
 app/Livewire/Pages|Auth        Halaman (Livewire full-page) dan login/daftar
 app/Http/Controllers           /play, /lyrics, favorit, API playlist, sitemap, logout
 app/Http/Middleware            Header keamanan (CSP dengan nonce)
 resources/js/player.js         Player: embed YouTube + cuplikan, antrean, lirik
+resources/js/devices.js        Pilih perangkat: sinkronisasi dan pindah pemutaran
 docker/                        Dockerfile, Caddyfile, php.ini, entrypoint, healthcheck
 ```
 
