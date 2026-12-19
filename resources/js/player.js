@@ -5,6 +5,8 @@ import { deviceMethods, deviceState } from './devices';
 
 const STORAGE_KEY = 'musix:player:v2';
 const DEFAULT_ACCENT = [217, 164, 65];
+const QUEUE_MAX = 300;
+const RETRY_MS = 15000;
 const YT_STATE = { ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3 };
 
 // Non-reactive engine objects: kept out of Alpine's proxies on purpose.
@@ -23,6 +25,10 @@ let userPaused = false; // the listener asked for the pause: never undo it
 let backgroundRetries = 0;
 let resumeOnShow = false;
 let kickTimer = null;
+
+// Autoplay: songs to carry on with when the queue runs out, fetched while its last song plays.
+let more = { after: null, songs: null };
+let failures = 0; // songs in a row that could not be played
 
 const readBoot = () => {
     try {
@@ -50,6 +56,7 @@ export default () => ({
     muted: false,
     shuffle: false,
     repeat: 'off', // off | all | one
+    heard: [], // ids played from this queue, so shuffle plays each song once
     expanded: false,
     panel: 'lyrics', // lyrics | queue
     auth: false,
@@ -119,6 +126,7 @@ export default () => ({
         if (!track) return;
         const token = ++loadToken;
         if (autoplay) userPaused = false;
+        if (!this.heard.includes(track.id)) this.heard.push(track.id);
 
         this.stopEngines();
         this.loadedId = null;
@@ -140,7 +148,7 @@ export default () => ({
 
         let source;
         try {
-            source = await getJson(`${this.urls.play}/${track.id}`);
+            source = await getJson(`${this.urls.play}/${track.id}${track.auto ? '?auto=1' : ''}`);
         } catch (e) {
             if (token !== loadToken) return;
             return this.onError(e.message === '429' ? t('too_many_requests') : null);
@@ -330,7 +338,9 @@ export default () => ({
         this.loading = false;
         clearTimeout(kickTimer);
         this.syncMediaState();
+        failures = 0;
         if (started) this.claimPlayback();
+        if (started && this.repeat === 'off' && !this.upcoming().length) this.fetchMore(this.current?.id);
     },
 
     // Is the engine really playing? `playing` can lag behind when the browser paused it.
@@ -458,7 +468,8 @@ export default () => ({
         if (!Array.isArray(tracks) || !tracks.length) return;
         const picked = tracks[i];
         if (picked && this.isCurrent(picked.id) && this.loadedId === picked.id) return this.toggle();
-        this.queue = tracks.slice(0, 300);
+        this.queue = tracks.slice(0, QUEUE_MAX);
+        this.heard = [];
         this.index = Math.min(Math.max(i, 0), this.queue.length - 1);
         this.load(true);
     },
@@ -466,7 +477,7 @@ export default () => ({
     // A whole list: with shuffle on, it starts from a random song (the rest follow at random too).
     playAll(tracks) {
         if (!Array.isArray(tracks) || !tracks.length) return;
-        const start = this.shuffle ? Math.floor(Math.random() * Math.min(tracks.length, 300)) : 0;
+        const start = this.shuffle ? Math.floor(Math.random() * Math.min(tracks.length, QUEUE_MAX)) : 0;
         this.playList(tracks, start);
     },
 
@@ -474,10 +485,11 @@ export default () => ({
     enqueue(tracks) {
         if (!Array.isArray(tracks) || !tracks.length) return;
         if (!this.current) return this.playAll(tracks);
-        const room = Math.max(0, 300 - this.queue.length);
+        const room = Math.max(0, QUEUE_MAX - this.queue.length);
         const added = tracks.slice(0, room);
         if (!added.length) return this.toast(t('queue_full'));
         this.queue.push(...added);
+        this.unhear(added);
         this.persist();
         this.toast(t('added_to_queue', { count: added.length }));
     },
@@ -489,6 +501,7 @@ export default () => ({
     playNext(track) {
         if (!this.current) return this.playTrack(track);
         this.queue.splice(this.index + 1, 0, track);
+        this.unhear([track]);
         this.toast(t('plays_next', { title: track.title }));
         this.persist();
     },
@@ -496,6 +509,7 @@ export default () => ({
     jumpTo(i) {
         if (i < 0 || i >= this.queue.length) return;
         this.index = i;
+        delete this.queue[i].auto; // now the listener's own choice
         this.load(true);
     },
 
@@ -504,6 +518,7 @@ export default () => ({
         loadToken++; // drop any source still loading
         this.stopEngines();
         this.queue = [];
+        this.heard = [];
         this.index = -1;
         this.loadedId = null;
         this.mode = null;
@@ -528,19 +543,69 @@ export default () => ({
         this.persist();
     },
 
-    next(auto = false) {
+    next() {
         if (!this.queue.length) return;
-        if (this.shuffle && this.queue.length > 1) {
-            let n;
-            do { n = Math.floor(Math.random() * this.queue.length); } while (n === this.index);
-            this.index = n;
-        } else if (this.index < this.queue.length - 1) {
-            this.index++;
-        } else if (this.repeat === 'all' || !auto) {
-            this.index = 0;
-        } else {
-            return;
+        let left = this.upcoming();
+        if (!left.length) {
+            if (this.repeat === 'off') return this.keepPlaying();
+            // Round again.
+            this.heard = [this.current?.id];
+            left = this.shuffle ? this.upcoming() : [];
         }
+        this.index = left.length ? left[Math.floor(Math.random() * left.length)] : 0;
+        this.load(true);
+    },
+
+    // Positions that can play next: one when in order, every song not heard yet when shuffling.
+    upcoming() {
+        if (!this.shuffle) return this.index < this.queue.length - 1 ? [this.index + 1] : [];
+        return this.queue.map((_, i) => i).filter((i) => i !== this.index && !this.heard.includes(this.queue[i].id));
+    },
+
+    // Added again by the listener: shuffle may play these once more.
+    unhear(tracks) {
+        this.heard = this.heard.filter((id) => !tracks.some((track) => track.id === id));
+    },
+
+    // ---------- Autoplay ----------
+    fetchMore(id) {
+        if (id && more.after !== id) {
+            const songs = getJson(`${this.urls.play}/${id}/more`)
+                .then((data) => (Array.isArray(data.tracks) ? data.tracks : []).map(cleanTrack).filter(Boolean))
+                .catch(() => {
+                    if (more.songs === songs) more = { after: null, songs: null }; // try again at the end of the song
+                    return [];
+                });
+            more = { after: id, songs };
+        }
+        return more.songs;
+    },
+
+    // The queue ran out: carry on with random songs that suit this listener.
+    async keepPlaying() {
+        const token = loadToken;
+        this.loading = true;
+        const songs = (await this.fetchMore(this.current?.id)) || [];
+        if (token !== loadToken) return; // another song was picked, or the player was closed
+        more = { after: null, songs: null };
+        this.loading = false;
+        if (this.upcoming().length) return this.next(); // songs were queued meanwhile
+
+        // Songs not in the queue yet; once those are used up, anything but the latest ones.
+        const without = (queue) => songs.filter((s) => !queue.some((q) => q.id === s.id));
+        let fresh = without(this.queue);
+        if (!fresh.length) fresh = without(this.queue.slice(-5));
+        fresh = fresh.slice(0, 10).map((s) => ({ ...s, auto: true }));
+        if (!fresh.length) {
+            this.heard = [];
+            this.index = 0; // no suggestions right now: start the queue again rather than stop
+            return this.load(true);
+        }
+
+        this.queue = [...this.queue, ...fresh].slice(-QUEUE_MAX); // the oldest songs make room
+        this.unhear(fresh);
+        this.index = this.queue.length - fresh.length;
+        this.toast(t('autoplay'));
         this.load(true);
     },
 
@@ -551,14 +616,21 @@ export default () => ({
     },
 
     onEnded() {
-        if (this.repeat === 'one') { this.seekTo(0); this.play(); } else { this.next(true); }
+        if (this.repeat === 'one') { this.seekTo(0); this.play(); } else { this.next(); }
     },
 
+    // The music never stops by itself: move on to the next song, or wait a little and try again when
+    // several songs in a row fail (offline) or we are asked to slow down.
     onError(message = null) {
         this.loading = false;
         this.playing = false;
-        this.toast(message || t('cannot_play'));
-        if (!message && this.queue.length > 1) setTimeout(() => this.next(true), 1200);
+        failures++;
+        if (failures <= 3) this.toast(message || t('cannot_play'));
+        const token = loadToken;
+        setTimeout(() => {
+            if (token !== loadToken || userPaused || !this.current) return; // something else was picked, or paused
+            message ? this.load(true, this.time) : this.next();
+        }, message || failures > 3 ? RETRY_MS : 1200);
     },
 
     // ---------- Library ----------
@@ -778,7 +850,7 @@ export default () => ({
     persist() {
         try {
             localStorage.setItem(STORAGE_KEY, JSON.stringify({
-                queue: this.queue.slice(0, 300),
+                queue: this.queue.slice(0, QUEUE_MAX),
                 index: this.index,
                 time: Math.floor(this.time || 0),
                 volume: this.volume,
@@ -798,7 +870,7 @@ export default () => ({
             this.shuffle = !!s.shuffle;
             this.repeat = ['off', 'all', 'one'].includes(s.repeat) ? s.repeat : 'off';
             this.videoHidden = !!s.videoHidden;
-            this.queue = Array.isArray(s.queue) ? s.queue.slice(0, 300).map(cleanTrack).filter(Boolean) : [];
+            this.queue = Array.isArray(s.queue) ? s.queue.slice(0, QUEUE_MAX).map(cleanTrack).filter(Boolean) : [];
             if (this.queue.length) {
                 this.index = Math.min(Math.max(Number(s.index) || 0, 0), this.queue.length - 1);
                 this.load(false, Number(s.time) || 0);

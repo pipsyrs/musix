@@ -19,6 +19,7 @@ return [
     'removed_from_playlist' => 'Removed from ":name"',
     'playlist_failed' => 'Could not update the playlist. Try again.',
     'added_to_queue' => ':count songs added to the queue',
+    'autoplay' => 'End of the queue. Playing songs picked for you.',
     'queue_full' => 'The queue is full (300 songs).',
     'playing_on' => 'Playing on :device',
     'nothing_playing' => 'Play a song first.',

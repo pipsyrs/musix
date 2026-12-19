@@ -39,6 +39,7 @@ Route::livewire('/playlist/{id}', PlaylistShow::class)->name('playlist.show');
 
 Route::middleware('throttle:play')->group(function () {
     Route::get('/play/{id}', [PlayController::class, 'show'])->name('play');
+    Route::get('/play/{id}/more', [PlayController::class, 'more'])->name('play.more');
     Route::post('/play/{id}/rejected', [PlayController::class, 'reject'])->name('play.reject');
 });
 Route::get('/lyrics/{id}', LyricsController::class)->middleware('throttle:lyrics')->name('lyrics');

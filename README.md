@@ -32,6 +32,15 @@ Mendengarkan tidak perlu login. **Favorit dan playlist wajib login dengan email 
 - Tombol **Putar semua** hanya ada di dalam playlist (termasuk album dan playlist Deezer) dan di Favorit.
 - Batas: `PLAYLISTS_MAX_PER_USER` (default 200) dan `PLAYLISTS_MAX_TRACKS` (default 1000 lagu per playlist).
 
+## Lanjut otomatis setelah antrean habis
+
+Saat lagu terakhir di antrean selesai (atau tombol **berikutnya** ditekan di lagu terakhir), player menambahkan 10 lagu acak yang cocok dengan pendengarnya lalu terus memutar. Ini berlaku dari mana pun lagu diputar: beranda, album, playlist, favorit, pencarian, atau satu lagu saja.
+- Pengguna yang login: artis dan genre favoritnya, lagu yang sering diputar, ditambah artis yang mirip dengan lagu terakhir. Tamu dan akun baru: artis dan genre lagu terakhir, ditambah lagu populer di situs (`Recommender::keepPlaying`, `GET /play/{id}/more`).
+- Dengan **acak** menyala, setiap lagu di antrean diputar sekali dulu. Dengan **ulangi** menyala, antrean atau lagu tetap diulang dan rekomendasi tidak dipakai.
+- Musik tidak berhenti sendiri. Kalau rekomendasi gagal dimuat, antrean diulang dari awal. Kalau beberapa lagu berturut-turut gagal (mis. internet putus), player mencoba lagi setiap 15 detik sampai berhasil atau dijeda.
+- Lagu yang dipilih otomatis tidak menambah skor selera maupun rak populer, kecuali pengguna memilihnya sendiri dari antrean.
+- Setiap lagu yang belum pernah dicocokkan tetap memakai kuota YouTube (lihat **Batasan**).
+
 ## Putar di perangkat lain
 
 Kalau satu akun membuka Musix di beberapa perangkat sekaligus (mis. HP dan laptop), tombol **perangkat** di player membuka daftar **Pilih perangkat** berisi nama setiap perangkat yang terhubung (mis. "Safari · iPhone", "Chrome · Windows").

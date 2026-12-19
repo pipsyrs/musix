@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Cache;
 /** Turns a user's taste (App\Music\Taste) into shelves for the home page. */
 class Recommender
 {
-    public function __construct(private Taste $taste, private Deezer $deezer) {}
+    public function __construct(private Taste $taste, private Deezer $deezer, private Trending $trending) {}
 
     public static function cacheKey(User $user): string
     {
@@ -26,6 +26,39 @@ class Recommender
     public function forUser(User $user): ?array
     {
         return Cache::remember(self::cacheKey($user), 300, fn () => $this->build($user));
+    }
+
+    /**
+     * Songs to carry on with when the queue runs out, in random order: the listener's own taste plus
+     * artists close to the last song. Guests and new accounts get the last song's genre and what is
+     * popular here instead of a taste.
+     *
+     * @return list<Track>
+     */
+    public function keepPlaying(?User $user, ?Track $last, int $limit = 20): array
+    {
+        $taste = $user ? $this->forUser($user) : null;
+        $related = $last?->artistId ? $this->deezer->relatedArtists($last->artistId, 10) : [];
+        $artists = array_unique(array_filter([
+            $last?->artistId,
+            ...collect($related)->shuffle()->take(2)->pluck('id'),
+            ...collect($taste['artists'] ?? [])->shuffle()->take(2)->pluck('id'),
+        ]));
+
+        $lists = array_map(fn ($id) => $this->deezer->artistTop($id, 10), $artists);
+        if ($taste) {
+            array_push($lists, $taste['forYou'], $taste['onRepeat']);
+        } else {
+            $genre = $last ? $this->deezer->genreOf($last) : null;
+            array_push($lists, $this->trending->popular()['tracks'], $genre ? $this->deezer->chart(30, config("music.genres.$genre.1")) : []);
+        }
+
+        $pick = fn (array $tracks) => collect($tracks)->reject(fn (Track $t) => $t->id === $last?->id)
+            ->unique('id')->shuffle()
+            ->groupBy('artistName')->flatMap(fn ($songs) => $songs->take(3)) // no artist takes over
+            ->shuffle()->take($limit)->values()->all();
+
+        return $pick(array_merge(...array_values($lists))) ?: $pick($this->deezer->chart(50));
     }
 
     private function build(User $user): ?array

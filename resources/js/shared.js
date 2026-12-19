@@ -51,5 +51,6 @@ export function cleanTrack(track) {
         duration: Number.isFinite(duration) ? Math.max(0, Math.min(86400, Math.round(duration))) : 0,
         url: local(track.url),
         artistUrl: local(track.artistUrl),
+        ...(track.auto === true && { auto: true }), // picked by autoplay, not by the listener
     };
 }

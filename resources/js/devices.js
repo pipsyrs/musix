@@ -238,6 +238,7 @@ export const deviceMethods = {
             if (playingId && queue[index].id !== playingId) index = Math.max(0, queue.findIndex((q) => q.id === playingId));
             if (byUser) this.claimPlayback();
             this.queue = queue;
+            this.heard = [];
             this.index = index;
             this.shuffle = !!data.session.shuffle;
             this.repeat = ['off', 'all', 'one'].includes(data.session.repeat) ? data.session.repeat : 'off';

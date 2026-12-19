@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\TasteSignal;
+use App\Models\TrackStat;
 use App\Models\User;
 use App\Music\Data\Artist;
 use App\Music\Deezer;
@@ -10,6 +11,7 @@ use App\Music\Recommender;
 use App\Music\Taste;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Lottery;
 use Tests\Support\FakesMusic;
 use Tests\TestCase;
@@ -135,6 +137,43 @@ class TasteTest extends TestCase
         Cache::flush();
         $this->actingAs($user)->getJson('/play/3135556');
         $this->assertSame('3135556', app(Recommender::class)->forUser($user)['onRepeat'][0]->id);
+    }
+
+    public function test_songs_after_the_queue_follow_the_listeners_taste(): void
+    {
+        $top = fn (int $artist, array $ids) => Http::response(['data' => array_map(fn ($id) => $this->deezerTrack(
+            ['id' => $id, 'title' => "Song $id", 'artist' => ['id' => $artist, 'name' => "Artist $artist"]]), $ids)]);
+        $this->fakeMusic([
+            'api.deezer.com/artist/4050/top*' => $top(4050, [501, 502, 503, 504, 505]),
+            'api.deezer.com/artist/77/top*' => $top(77, [701]),
+            'api.deezer.com/artist/*/related*' => Http::response(['data' => [['id' => 4050, 'name' => 'Justice']]]),
+        ]);
+        $user = User::factory()->create();
+        TasteSignal::create(['user_id' => $user->id, 'type' => 'artist', 'ref' => '77', 'score' => 50, 'last_at' => now()]);
+
+        $ids = collect($this->actingAs($user)->getJson('/play/3135556/more')->assertOk()->json('tracks'))->pluck('id');
+
+        $this->assertContains('701', $ids, 'their favourite artist');
+        $this->assertNotContains('3135556', $ids, 'not the song that just ended');
+        $this->assertSame($ids->unique()->count(), $ids->count());
+        $this->assertSame(3, $ids->intersect(['501', '502', '503', '504', '505'])->count(), 'close to the last song, three per artist');
+    }
+
+    public function test_guests_get_songs_after_the_queue_too(): void
+    {
+        $this->assertNotEmpty($this->getJson('/play/3135556/more')->assertOk()->json('tracks'));
+        $this->assertNotEmpty($this->getJson('/play/999/more')->assertOk()->json('tracks'), 'unknown song: the chart');
+        $this->getJson('/play/abc/more')->assertNotFound();
+    }
+
+    public function test_songs_picked_by_autoplay_do_not_count_as_taste(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->getJson('/play/3135556?auto=1')->assertOk()->assertJsonStructure(['videos', 'preview']);
+
+        $this->assertSame(0, TasteSignal::count());
+        $this->assertSame(0, TrackStat::count());
     }
 
     public function test_search_page_puts_favourite_genres_first(): void

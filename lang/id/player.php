@@ -18,6 +18,7 @@ return [
     'removed_from_playlist' => 'Dihapus dari ":name"',
     'playlist_failed' => 'Gagal memperbarui playlist. Coba lagi.',
     'added_to_queue' => ':count lagu ditambahkan ke antrean',
+    'autoplay' => 'Antrean habis. Memutar lagu pilihan untukmu.',
     'queue_full' => 'Antrean sudah penuh (300 lagu).',
     'playing_on' => 'Diputar di :device',
     'nothing_playing' => 'Putar lagu dulu.',
