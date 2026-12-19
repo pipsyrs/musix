@@ -26,6 +26,6 @@ class UserPlaylistPolicy
 
     private function owns(User $user, UserPlaylist $playlist): Response
     {
-        return (int) $user->id === (int) $playlist->user_id ? Response::allow() : Response::denyAsNotFound();
+        return $user->id === $playlist->user_id ? Response::allow() : Response::denyAsNotFound();
     }
 }

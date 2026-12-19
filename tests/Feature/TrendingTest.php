@@ -76,9 +76,48 @@ class TrendingTest extends TestCase
         $this->assertSame(['rock', 'dance'], app(Trending::class)->genres());
     }
 
+    private function played(string $id, float $score, array $snapshot, array $attributes = []): void
+    {
+        TrackStat::create($attributes + ['track_id' => $id, 'score' => $score, 'plays' => 1, 'last_at' => now(),
+            'snapshot' => $snapshot + ['title' => "Song $id", 'artistName' => 'Someone']]);
+    }
+
+    public function test_popular_ranks_songs_artists_and_albums_by_what_listeners_play(): void
+    {
+        $a = ['artistId' => '1', 'artistName' => 'Artist A', 'albumId' => '10', 'albumTitle' => 'Album A', 'artwork' => 'https://x/a.jpg'];
+        $b = ['artistId' => '2', 'artistName' => 'Artist B', 'albumId' => '20', 'albumTitle' => 'Single B', 'albumType' => 'single', 'artistAvatar' => 'https://x/b.jpg'];
+        $this->played('1', 7, $a);
+        $this->played('2', 6, $a);
+        $this->played('3', 10, $b + ['isrc' => 'GBDUW0000059']);
+        $this->played('4', 1, ['isrc' => 'GBDUW0000059']); // same recording as 3
+        $this->played('5', 60, $b, ['last_at' => now()->subDays(50)]); // an old hit has faded
+        $this->played('6', 900, $b, ['plays' => 0, 'searches' => 300]); // searched, never played
+
+        $popular = app(Trending::class)->popular();
+
+        $this->assertSame(['3', '1', '2'], array_column($popular['tracks'], 'id'));
+        $this->assertSame(['1', '2'], array_column($popular['artists'], 'id'), 'two songs at 7 and 6 beat one at 10');
+        $this->assertSame(['https://x/a.jpg', 'https://x/b.jpg'], array_column($popular['artists'], 'avatar'));
+        $this->assertSame(['10', '20'], array_column($popular['albums'], 'id'));
+        $this->assertSame([null, 'Single'], array_map(fn ($p) => $p->recordLabel(), $popular['albums']));
+    }
+
+    public function test_home_shows_popular_shelves_only_once_something_was_played(): void
+    {
+        $this->get('/')->assertOk()->assertDontSee('Trending songs')->assertDontSee('Popular artists')->assertDontSee('Popular albums and singles');
+
+        $this->getJson('/play/3135556')->assertOk();
+        $this->assertSame('2001', TrackStat::findOrFail('3135556')->snapshot['albumYear']);
+        $this->travel(6)->minutes(); // past the cache
+
+        $this->get('/')->assertOk()->assertSeeInOrder(['Trending songs', 'Popular artists', 'Popular albums and singles']);
+    }
+
     public function test_home_and_genre_pages_show_a_popular_song(): void
     {
-        $this->stat('3135556', 'Harder, Better, Faster, Stronger', 100, 'pop');
+        foreach (range(1, 8) as $i) { // enough history: no chart songs in the draw
+            $this->stat((string) $i, "Hit $i", 100, 'pop');
+        }
 
         $this->get('/')->assertOk()->assertSee('Often played on');
         $this->get('/genre/pop')->assertOk()->assertSee('Often played Pop songs on');

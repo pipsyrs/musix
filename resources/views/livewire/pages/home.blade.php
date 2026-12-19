@@ -41,6 +41,19 @@
         <x-shelf :lists="$reco['albums']" :title="__('Albums you keep coming back to')" id="your-albums" />
     @endif
 
+    {{-- Popular here: built from what every listener on this site plays --}}
+    @if (count($popular['tracks']))
+        <section aria-labelledby="trending-title">
+            <div class="mb-5">
+                <h2 id="trending-title" class="section-title">{{ __('Trending songs') }}</h2>
+                <p class="mt-2 text-muted">{{ __('What listeners on :app are playing right now.', ['app' => config('app.name')]) }}</p>
+            </div>
+            <x-track-list :tracks="$popular['tracks']" :compact="true" @class(['lg:grid lg:grid-flow-col lg:grid-cols-2 lg:grid-rows-[repeat(10,auto)] lg:gap-x-8' => count($popular['tracks']) > 10]) />
+        </section>
+    @endif
+    <x-artist-row :artists="$popular['artists']" :title="__('Popular artists')" :note="__('Most played by listeners on :app.', ['app' => config('app.name')])" id="popular-artists" />
+    <x-shelf :lists="$popular['albums']" :title="__('Popular albums and singles')" :note="__('Most played by listeners on :app.', ['app' => config('app.name')])" id="popular-albums" />
+
     @foreach ([['featured', $featured?->name, $featuredTracks], ['chart', __('Deezer chart'), $chart]] as [$id, $title, $tracks])
         @if ($title && count($tracks))
             <section aria-labelledby="{{ $id }}-title">

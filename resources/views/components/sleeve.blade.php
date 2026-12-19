@@ -1,4 +1,10 @@
 @props(['playlist'])
+@php
+    // Albums: "Single · Artist, 2024", without the parts we do not know. Playlists: number of songs.
+    $meta = $playlist->type === 'album'
+        ? implode(' · ', array_filter([$playlist->recordLabel(), implode(', ', array_filter([$playlist->owner, $playlist->year]))]))
+        : ($playlist->trackCount ? trans_choice(':count song|:count songs', $playlist->trackCount) : '');
+@endphp
 <a href="{{ $playlist->url() }}" wire:navigate class="sleeve group w-40 sm:w-48">
     <div class="relative">
         <div class="sleeve-disc vinyl" aria-hidden="true"><div class="vinyl-label">
@@ -13,5 +19,5 @@
         </div>
     </div>
     <p class="mt-3 truncate font-semibold group-hover:underline">{{ $playlist->name }}</p>
-    <p class="truncate text-sm text-muted">{{ $playlist->type === 'album' ? $playlist->owner.($playlist->year ? ", {$playlist->year}" : '') : ($playlist->trackCount ? trans_choice(':count song|:count songs', $playlist->trackCount) : '') }}</p>
+    <p class="truncate text-sm text-muted">{{ $meta }}</p>
 </a>

@@ -3,7 +3,10 @@
 namespace App\Music;
 
 use App\Models\TrackStat;
+use App\Music\Data\Artist;
+use App\Music\Data\Playlist;
 use App\Music\Data\Track;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -20,6 +23,8 @@ class Trending
     private const COLUMNS = ['play' => 'plays', 'search' => 'searches', 'click' => 'clicks'];
 
     private const GENRES_KEY = 'trending:genres';
+
+    private const POPULAR_KEY = 'trending:popular';
 
     public function __construct(private Deezer $deezer) {}
 
@@ -47,12 +52,42 @@ class Trending
      */
     public function top(?string $genre, int $limit): Collection
     {
-        return TrackStat::query()
-            ->when($genre, fn ($q) => $q->where('genre', $genre))
-            ->orderByDesc('score')->limit(max($limit * 3, 30))->get()
-            ->each(fn (TrackStat $s) => $s->strength = $this->decayed($s))
-            ->filter(fn (TrackStat $s) => $s->strength >= 0.5)
-            ->sortByDesc('strength')->take($limit)->values();
+        return $this->strongest(TrackStat::query()->when($genre, fn ($q) => $q->where('genre', $genre)), max($limit * 3, 30))
+            ->take($limit);
+    }
+
+    /**
+     * What listeners here play the most now, best first (cached for a few minutes). Only songs that
+     * were really played count: a search or a page open alone does not make a song popular.
+     *
+     * @return array{tracks: list<Track>, artists: list<Artist>, albums: list<Playlist>}
+     */
+    public function popular(): array
+    {
+        return Cache::remember(self::POPULAR_KEY, 300, function () {
+            $stats = $this->strongest(TrackStat::where('plays', '>', 0)->where('last_at', '>=', now()->subDays(60)), 500);
+
+            return [
+                'tracks' => $stats->map(fn (TrackStat $s) => $s->toTrack())
+                    ->unique(fn (Track $t) => $t->isrc ?? $t->id)->take(20)->values()->all(),
+                'artists' => $this->ranked($stats, 'artistId', 12)->map(fn (Collection $songs, $id) => new Artist(
+                    id: (string) $id,
+                    name: $songs[0]->snapshot['artistName'] ?? '',
+                    // Songs counted before avatars were stored show their cover instead.
+                    avatar: $songs->pluck('snapshot.artistAvatar')->filter()->first() ?? $songs[0]->snapshot['artwork'] ?? null,
+                ))->values()->all(),
+                'albums' => $this->ranked($stats, 'albumId', 12)->map(fn (Collection $songs, $id) => new Playlist(
+                    type: 'album',
+                    id: (string) $id,
+                    name: $songs[0]->snapshot['albumTitle'] ?? $songs[0]->snapshot['title'] ?? '',
+                    owner: $songs[0]->snapshot['artistName'] ?? null,
+                    artwork: $songs[0]->snapshot['artworkLarge'] ?? $songs[0]->snapshot['artwork'] ?? null,
+                    year: $songs[0]->snapshot['albumYear'] ?? null,
+                    ownerId: $songs[0]->snapshot['artistId'] ?? null,
+                    recordType: $songs[0]->snapshot['albumType'] ?? null,
+                ))->values()->all(),
+            ];
+        });
     }
 
     /**
@@ -110,6 +145,29 @@ class Trending
             ->pluck('genre')->all());
     }
 
+    /** @return Collection<int, TrackStat> the `$rows` highest scores, ordered by `strength` */
+    private function strongest(Builder $query, int $rows): Collection
+    {
+        return $query->orderByDesc('score')->limit($rows)->get()
+            ->each(fn (TrackStat $s) => $s->strength = $this->decayed($s))
+            ->filter(fn (TrackStat $s) => $s->strength >= 0.5)
+            ->sortByDesc('strength')->values();
+    }
+
+    /**
+     * Songs grouped by an id in their snapshot, the group with the highest total first.
+     *
+     * @param  Collection<int, TrackStat>  $stats
+     * @return Collection<array-key, Collection<int, TrackStat>>
+     */
+    private function ranked(Collection $stats, string $key, int $limit): Collection
+    {
+        return $stats->filter(fn (TrackStat $s) => ! empty($s->snapshot[$key]))
+            ->groupBy(fn (TrackStat $s) => $s->snapshot[$key])
+            ->sortByDesc(fn (Collection $songs) => $songs->sum('strength'))
+            ->take($limit);
+    }
+
     /** @param array<string, array{weight: float}> $pool */
     private function draw(array $pool): string
     {
@@ -129,8 +187,14 @@ class Trending
         $stat = TrackStat::firstOrNew(['track_id' => $track->id]);
         $stat->score = ($stat->exists ? $this->decayed($stat) : 0) + $weight;
         $stat->{$column} = (int) $stat->{$column} + 1;
-        $stat->snapshot = $track->toSnapshot();
-        $stat->genre ??= $this->deezer->genreOf($track);
+        $album = $track->albumId ? $this->deezer->album($track->albumId) : null;
+        // Extras for the popular shelves, so the home page needs no API call; known ones survive an outage.
+        $stat->snapshot = $track->toSnapshot() + array_filter([
+            'artistAvatar' => $track->artistId ? $this->deezer->artist($track->artistId)?->avatar : null,
+            'albumYear' => $album?->year,
+            'albumType' => $album?->recordType ?? null,
+        ]) + ($stat->snapshot ?? []);
+        $stat->genre ??= Deezer::genreSlug($album?->genreId);
         $stat->last_at = now();
 
         try {

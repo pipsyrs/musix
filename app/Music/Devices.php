@@ -64,7 +64,7 @@ class Devices
         }
 
         $sender = $user->devices()->where('device_id', $senderId)->first();
-        $command = ['id' => Str::random(16), 'action' => $action, 'by' => $sender?->name];
+        $command = ['id' => (string) Str::uuid(), 'action' => $action, 'by' => $sender?->name];
 
         if ($action === 'transfer') {
             $from = $user->devices()->where('device_id', $fromId ?? $senderId)->first();

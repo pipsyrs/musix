@@ -34,12 +34,20 @@ function describe() {
     return { name: os ? `${browser} · ${os}` : browser, kind };
 }
 
+// crypto.randomUUID only exists on https and localhost.
+function uuid4() {
+    const b = crypto.getRandomValues(new Uint8Array(16));
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    return Array.from(b, (n) => n.toString(16).padStart(2, '0')).join('').replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
+}
+
 // One id per tab (sessionStorage): two tabs of one browser are two devices.
 function tabId() {
     try {
         let id = sessionStorage.getItem(ID_KEY);
         if (!id || !/^[A-Za-z0-9-]{8,64}$/.test(id)) {
-            id = crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+            id = crypto.randomUUID?.() || uuid4();
             sessionStorage.setItem(ID_KEY, id);
         }
         return id;

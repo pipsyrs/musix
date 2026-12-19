@@ -7,6 +7,7 @@ use App\Livewire\Pages\MyPlaylist;
 use App\Models\User;
 use App\Models\UserPlaylist;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Livewire\Livewire;
 use Tests\Support\FakesMusic;
 use Tests\TestCase;
@@ -64,6 +65,17 @@ class PlaylistTest extends TestCase
 
         $this->actingAs($user)->deleteJson($url)->assertOk()->assertJson(['removed' => true, 'count' => 0]);
         $this->assertNull($playlist->fresh()->covers, 'covers follow the songs left');
+    }
+
+    public function test_ids_are_uuids_and_old_numeric_links_are_gone(): void
+    {
+        $user = User::factory()->create();
+        $playlist = $user->playlists()->create(['name' => 'Mix']);
+
+        $this->assertTrue(Str::isUuid($user->id, 7) && Str::isUuid($playlist->id, 7));
+        $this->assertStringEndsWith("/library/playlists/{$playlist->id}", $playlist->url());
+        $this->actingAs($user)->get('/library/playlists/1')->assertNotFound();
+        $this->actingAs($user)->get('/library/playlists/'.Str::uuid7())->assertNotFound();
     }
 
     public function test_playlists_are_private(): void
@@ -140,17 +152,20 @@ class PlaylistTest extends TestCase
     {
         $user = User::factory()->create();
         $covers = array_map(fn ($i) => "https://cdn-images.dzcdn.net/images/cover/c$i/250x250.jpg", range(1, 6));
+        $ids = [];
         foreach ([1, 2, 3, 6] as $n) {
-            $user->playlists()->create(['name' => "List $n"])->forceFill(['covers' => array_slice($covers, 0, $n)])->save();
+            $playlist = $user->playlists()->create(['name' => "List $n"]);
+            $playlist->forceFill(['covers' => array_slice($covers, 0, $n)])->save();
+            $ids[] = $playlist->id;
         }
 
         $html = $this->actingAs($user)->get('/library')->assertOk()->getContent();
-        $images = function (int $id) use ($html) {
+        $images = function (string $id) use ($html) {
             $card = substr($html, strpos($html, "/library/playlists/$id\""));
 
             return substr_count(substr($card, 0, strpos($card, '</a>')), '<img');
         };
 
-        $this->assertSame([1, 2, 3, 4], [$images(1), $images(2), $images(3), $images(4)]);
+        $this->assertSame([1, 2, 3, 4], array_map($images, $ids));
     }
 }

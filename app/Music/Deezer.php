@@ -276,6 +276,7 @@ class Deezer
             year: substr((string) ($a['release_date'] ?? ''), 0, 4) ?: null,
             ownerId: $this->id($a['artist']['id'] ?? null),
             genreId: isset($a['genre_id']) && (int) $a['genre_id'] > 0 ? (int) $a['genre_id'] : null,
+            recordType: $this->str($a['record_type'] ?? null),
         );
     }
 

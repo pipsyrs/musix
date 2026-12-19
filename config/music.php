@@ -66,7 +66,8 @@ return [
     ],
 
     // Site-wide popularity (every visitor's plays, searches and song-page opens). It picks the
-    // song in the spotlight on the home and genre pages, and orders the genre shelf.
+    // song in the spotlight on the home and genre pages, fills the popular shelves on the home
+    // page, and orders the genre shelf.
     'trending' => [
         'half_life_days' => (int) env('TRENDING_HALF_LIFE_DAYS', 7),
         'weights' => ['play' => 3, 'click' => 2, 'search' => 1],

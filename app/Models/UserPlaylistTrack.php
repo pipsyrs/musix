@@ -3,12 +3,13 @@
 namespace App\Models;
 
 use App\Models\Concerns\StoresTrack;
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class UserPlaylistTrack extends Model
 {
-    use StoresTrack;
+    use HasUuids, StoresTrack;
 
     protected $fillable = ['external_id', 'title', 'artist_name', 'snapshot', 'position'];
 

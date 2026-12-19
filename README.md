@@ -57,6 +57,14 @@ Sampul di Beranda tidak lagi selalu lagu nomor satu tangga lagu. Setiap kali hal
 - Selama datanya belum banyak, lagu tangga lagu ikut diundi supaya sampul tetap berganti.
 - **Halaman genre** memakai undian yang sama, khusus untuk lagu di genre itu. Urutan rak genre: genre favorit pengguna dulu, lalu genre yang paling banyak didengar di situs.
 
+## Rak populer di Beranda
+
+Tiga rak di Beranda berasal dari aktivitas **semua pendengar di situs ini**, bukan dari tangga lagu Deezer (`Trending::popular`, tabel `track_stats`):
+- **Lagu yang sedang trending**: 20 lagu dengan skor tertinggi saat ini. Rekaman yang sama (ISRC sama) hanya muncul sekali.
+- **Artis populer** dan **Album dan single populer**: jumlah skor semua lagunya, masing-masing 12 teratas.
+- Bobot dan penyusutan skor sama dengan sampul Beranda di atas, tapi lagu yang baru dicari atau dibuka dan belum pernah diputar tidak dihitung.
+- Hasilnya disimpan di cache 5 menit. Rak disembunyikan selama belum ada lagu yang diputar.
+
 ## Mendapatkan YOUTUBE_API_KEY (gratis)
 
 1. Buka <https://console.cloud.google.com>, lalu buat project baru.
@@ -93,6 +101,15 @@ docker compose exec web php artisan user:set email@contoh.com --status=blocked
 ```
 
 Template email ada di `resources/views/mail` dan `resources/views/vendor/mail` (tema `html/themes/musix.css`).
+
+## ID memakai UUID
+
+Semua ID milik Musix (pengguna, favorit, playlist dan isinya, data selera, perangkat) memakai **UUID v7**. ID lagu, artis, dan album tetap angka karena berasal dari Deezer, begitu juga tabel antrean bawaan Laravel (`jobs`, `failed_jobs`) yang membutuhkan nomor urut.
+
+Saat memperbarui instalasi lama, `php artisan migrate` mengganti ID lama beserta relasinya tanpa menghapus data:
+- **Cadangkan database dulu.** Migrasi ini tidak bisa di-rollback.
+- Semua pengguna harus masuk lagi, karena sesi lama menyimpan ID angka. Kalau `SESSION_DRIVER` bukan `database`, kosongkan penyimpanan sesi secara manual sebelum situs dibuka lagi.
+- Alamat playlist lama (`/library/playlists/12`) dan tautan verifikasi email yang sudah terkirim tidak berlaku lagi.
 
 ## Rekomendasi personal
 

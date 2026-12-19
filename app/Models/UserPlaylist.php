@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -9,6 +10,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /** A playlist a user made. Private: see App\Policies\UserPlaylistPolicy. */
 class UserPlaylist extends Model
 {
+    use HasUuids;
+
     /** Distinct song covers kept per playlist; the library shows a random few. */
     public const MAX_COVERS = 12;
 

@@ -25,9 +25,9 @@ use App\Livewire\Pages\Search;
 use App\Livewire\Pages\TrackShow;
 use Illuminate\Support\Facades\Route;
 
-Route::pattern('id', '[0-9]{1,20}');
+Route::pattern('id', '[0-9]{1,20}'); // Deezer ids; our own are UUIDs
 Route::pattern('genre', '[a-z0-9-]{1,40}');
-Route::pattern('playlist', '[0-9]{1,20}');
+Route::pattern('playlist', '[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}');
 
 Route::livewire('/', Home::class)->name('home');
 Route::livewire('/search', Search::class)->name('search');
@@ -56,7 +56,7 @@ Route::middleware('guest')->group(function () {
 
 Route::middleware('auth')->group(function () {
     Route::livewire('/email/verify', VerifyEmail::class)->name('verification.notice');
-    Route::get('/email/verify/{id}/{hash}', VerifyEmailController::class)
+    Route::get('/email/verify/{id}/{hash}', VerifyEmailController::class)->whereUuid('id')
         ->middleware(['signed', 'throttle:6,1'])->name('verification.verify');
     Route::post('/logout', LogoutController::class)->name('logout');
     Route::livewire('/profile', Profile::class)->name('profile');

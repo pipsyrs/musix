@@ -4,6 +4,7 @@ namespace App\Livewire\Pages;
 
 use App\Livewire\Concerns\UsesMusic;
 use App\Music\Recommender;
+use App\Music\Trending;
 use Livewire\Component;
 
 class Home extends Component
@@ -20,6 +21,7 @@ class Home extends Component
         return $this->page(view('livewire.pages.home', [
             // A different popular song on every visit, not always the chart's number one.
             'spotlight' => $this->spotlight(null, $featuredTracks ?: $chart),
+            'popular' => app(Trending::class)->popular(),
             'featured' => $featured,
             'featuredTracks' => $featuredTracks,
             'chart' => $chart,
